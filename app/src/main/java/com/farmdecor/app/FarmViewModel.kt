@@ -272,6 +272,10 @@ class FarmRepository(private val db: FarmDb) {
         }
 
         val inventoryMap = mutableMapOf<Long, Long>()
+        // Movement history is imported only for newly restored items. Existing local
+        // balances are preserved, so attaching an older backup's ledger to them would
+        // make the displayed balance disagree with the movement history.
+        val newlyAddedInventoryIds = mutableSetOf<Long>()
         val existingInventory = dao.inventoryOnce().toMutableList()
         val inventoryRows = root.optJSONArray("inventory") ?: org.json.JSONArray()
         for (i in 0 until inventoryRows.length()) {
@@ -285,7 +289,11 @@ class FarmRepository(private val db: FarmDb) {
             // The local quantity and its movement ledger must remain in agreement.
             val item = if (found != null) {
                 skipped++; found
-            } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).let { it.copy(id = dao.insertInventoryItem(it)) }.also { existingInventory.add(it); added++ }
+            } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).let { it.copy(id = dao.insertInventoryItem(it)) }.also {
+                existingInventory.add(it)
+                newlyAddedInventoryIds.add(it.id)
+                added++
+            }
             inventoryMap[oldInventoryId] = item.id
         }
         val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
@@ -304,6 +312,9 @@ class FarmRepository(private val db: FarmDb) {
         val existingMovements = dao.inventoryMovementsOnce().toMutableList()
         for (i in 0 until movementRows.length()) {
             val row = movementRows.getJSONObject(i); val itemId = inventoryMap[row.optLong("inventoryItemId")] ?: continue
+            // Do not merge backup movements into a pre-existing local item: its current
+            // quantity and local movement history are intentionally kept together.
+            if (itemId !in newlyAddedInventoryIds) { skipped++; continue }
             val date = row.optLong("date"); val type = row.optString("movementType"); val qty = row.optDouble("quantity"); val reason = row.optString("reason")
             if (type.isBlank() || !qty.isFinite() || qty < 0.0) { skipped++; continue }
             if (existingMovements.none { it.inventoryItemId == itemId && it.date == date && it.movementType == type && it.quantity == qty && it.reason == reason }) { val movement = InventoryMovement(inventoryItemId = itemId, movementType = type, quantity = qty, date = date, reason = reason); dao.insertInventoryMovement(movement); existingMovements.add(movement); added++ } else skipped++
