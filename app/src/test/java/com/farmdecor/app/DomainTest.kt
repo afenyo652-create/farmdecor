@@ -92,3 +92,43 @@ class DomainTest {
         assertEquals(listOf("a", "b,c", "d\"e", ""), csvFields("a,\"b,c\",\"d\"\"e\","))
     }
 }
+
+
+class TaskRecurrenceDateTest {
+    private fun localDate(year: Int, month: Int, day: Int): Long =
+        java.util.Calendar.getInstance().apply {
+            clear()
+            set(year, month, day, 9, 30, 0)
+        }.timeInMillis
+
+    private fun parts(timestamp: Long): List<Int> =
+        java.util.Calendar.getInstance().apply { timeInMillis = timestamp }.let {
+            listOf(it.get(java.util.Calendar.YEAR), it.get(java.util.Calendar.MONTH), it.get(java.util.Calendar.DAY_OF_MONTH))
+        }
+
+    @Test fun monthlyRecurrenceClampsJanuaryThirtyFirstToFebruaryEnd() {
+        val next = nextRecurringDueDate(localDate(2025, java.util.Calendar.JANUARY, 31), "MONTHLY")
+        assertNotNull(next)
+        assertEquals(listOf(2025, java.util.Calendar.FEBRUARY, 28), parts(next!!))
+    }
+
+    @Test fun monthlyRecurrenceKeepsFebruaryLeapDay() {
+        val next = nextRecurringDueDate(localDate(2024, java.util.Calendar.JANUARY, 31), "MONTHLY")
+        assertNotNull(next)
+        assertEquals(listOf(2024, java.util.Calendar.FEBRUARY, 29), parts(next!!))
+    }
+
+    @Test fun monthlyRecurrencePreservesDayWhenFollowingMonthHasIt() {
+        val next = nextRecurringDueDate(localDate(2025, java.util.Calendar.JANUARY, 15), "MONTHLY")
+        assertNotNull(next)
+        assertEquals(listOf(2025, java.util.Calendar.FEBRUARY, 15), parts(next!!))
+    }
+
+    @Test fun dailyAndWeeklyRecurrenceRemainSupported() {
+        val start = localDate(2025, java.util.Calendar.JANUARY, 31)
+        assertEquals(listOf(2025, java.util.Calendar.FEBRUARY, 1), parts(nextRecurringDueDate(start, "DAILY")!!))
+        assertEquals(listOf(2025, java.util.Calendar.FEBRUARY, 7), parts(nextRecurringDueDate(start, "WEEKLY")!!))
+        assertNull(nextRecurringDueDate(start, "NONE"))
+        assertNull(nextRecurringDueDate(start, "UNSUPPORTED"))
+    }
+}
