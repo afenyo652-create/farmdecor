@@ -3,6 +3,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 /** SET = a physical recount: the counted quantity replaces the running stock. */
@@ -85,6 +86,28 @@ fun parseIsoDateAtNoon(value: String): Long? {
     if (position.index != input.length) return null
     return parsed.time + 12L * 60L * 60L * 1000L
 }
+/**
+ * Calculate the next occurrence of a recurring task without allowing month-end dates
+ * to overflow into the following month (for example, 31 January -> 28/29 February).
+ * The task's local time-of-day is preserved.
+ */
+fun nextRecurringDueDate(dueDate: Long, repeatRule: String): Long? {
+    val calendar = Calendar.getInstance().apply { timeInMillis = dueDate }
+    when (repeatRule) {
+        "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
+        "WEEKLY" -> calendar.add(Calendar.DAY_OF_YEAR, 7)
+        "MONTHLY" -> {
+            val originalDay = calendar.get(Calendar.DAY_OF_MONTH)
+            calendar.set(Calendar.DAY_OF_MONTH, 1)
+            calendar.add(Calendar.MONTH, 1)
+            calendar.set(Calendar.DAY_OF_MONTH, minOf(originalDay, calendar.getActualMaximum(Calendar.DAY_OF_MONTH)))
+        }
+        "NONE" -> return null
+        else -> return null
+    }
+    return calendar.timeInMillis
+}
+
 fun fmt(d: Double) = when {
     !d.isFinite() -> "—"
     d % 1.0 == 0.0 && d >= Long.MIN_VALUE.toDouble() && d <= Long.MAX_VALUE.toDouble() -> d.toLong().toString()
