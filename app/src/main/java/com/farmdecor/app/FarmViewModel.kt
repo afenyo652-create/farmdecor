@@ -127,13 +127,19 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun deleteActivity(id: Long) = dao.deleteActivity(id)
 
     /** Restores a backup made by Export. Returns (added, skipped). Skips invalid rows and records already present. */
-    suspend fun fullBackup(): String = createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce())
+    /** Read every table in one SQLite snapshot so concurrent edits cannot produce a mixed-time backup. */
+    suspend fun fullBackup(): String = db.withTransaction {
+        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce())
+    }
 
     suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
         val root = org.json.JSONObject(text)
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup" && root.optInt("schemaVersion") == 1) { "Unsupported FarmDecor backup" }
-        root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"))) }
+        // Import is an additive merge: never replace profile data already on this device.
+        if (dao.farmProfileOnce() == null) {
+            root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"))) }
+        } else if (root.has("profile")) skipped++
         val partyMap = mutableMapOf<Long, Long>()
         val existingParties = dao.partiesOnce().toMutableList()
         val partyRows = root.optJSONArray("parties") ?: org.json.JSONArray()
@@ -143,6 +149,7 @@ class FarmRepository(private val db: FarmDb) {
             if (name.isBlank() || role !in listOf("BUYER", "SUPPLIER", "BOTH")) { skipped++; continue }
             val found = existingParties.firstOrNull { it.name.equals(name, true) && it.role == role }
             val party = found ?: TradingParty(name = name, role = role, phone = row.optString("phone"), location = row.optString("location"), notes = row.optString("notes")).let { it.copy(id = dao.insertParty(it)) }.also { existingParties.add(it); added++ }
+            if (found != null) skipped++
             partyMap[oldId] = party.id
         }
         val activityMap = mutableMapOf<Long, Long>()
@@ -156,6 +163,7 @@ class FarmRepository(private val db: FarmDb) {
             if (name.isBlank()) { skipped++; continue }
             val found = existingActivities.firstOrNull { it.name == name && it.type == type }
             val id = found?.id ?: dao.insertActivity(FarmActivity(name = name, type = type)).also { existingActivities.add(FarmActivity(id = it, name = name, type = type)) }
+            if (found != null) skipped++
             activityMap[oldId] = id
         }
         val batchMap = mutableMapOf<Long, Long>()
@@ -167,9 +175,10 @@ class FarmRepository(private val db: FarmDb) {
             val startDate = row.optLong("startDate")
             if (name.isBlank() || startDate <= 0L) { skipped++; continue }
             val found = existingBatches.firstOrNull { it.activityId == activityId && it.name == name }
+            // Keep the existing batch's dates and open/closed state on merge.
             val id = if (found != null) {
-                dao.updateBatch(found.copy(startDate = startDate, closed = row.optBoolean("closed"))); found.id
-            } else dao.insertBatch(Batch(activityId = activityId, name = name, startDate = startDate, closed = row.optBoolean("closed"))).also { existingBatches.add(Batch(id = it, activityId = activityId, name = name, startDate = row.optLong("startDate"), closed = row.optBoolean("closed"))) }
+                skipped++; found.id
+            } else dao.insertBatch(Batch(activityId = activityId, name = name, startDate = startDate, closed = row.optBoolean("closed"))).also { existingBatches.add(Batch(id = it, activityId = activityId, name = name, startDate = startDate, closed = row.optBoolean("closed"))) }
             batchMap[oldId] = id
         }
         val recordsRows = root.optJSONArray("records") ?: org.json.JSONArray()
@@ -192,8 +201,9 @@ class FarmRepository(private val db: FarmDb) {
             val name = row.optString("name").trim(); val type = row.optString("unitType").trim(); val size = row.optDouble("size")
             if (name.isBlank() || type.isBlank() || !size.isFinite() || size < 0.0) { skipped++; continue }
             val found = existingUnits.firstOrNull { it.activityId == activityId && it.name == name && it.unitType == type }
+            // Do not overwrite locally edited production-unit details during a merge.
             val unit = if (found != null) {
-                found.copy(varietySpeciesBreed = row.optString("varietySpeciesBreed"), size = size, sizeUnit = row.optString("sizeUnit"), locationNote = row.optString("locationNote"), notes = row.optString("notes")).also { dao.updateProductionUnit(it) }
+                skipped++; found
             } else ProductionUnit(activityId = activityId, name = name, unitType = type, varietySpeciesBreed = row.optString("varietySpeciesBreed"), size = size, sizeUnit = row.optString("sizeUnit"), locationNote = row.optString("locationNote"), notes = row.optString("notes")).let { it.copy(id = dao.insertProductionUnit(it)) }.also { existingUnits.add(it); added++ }
             unitMap[oldUnitId] = unit.id
         }
@@ -208,8 +218,9 @@ class FarmRepository(private val db: FarmDb) {
             val tag = row.optString("tag").trim()
             if (tag.isBlank()) { skipped++; continue }
             val found = existingAnimals.firstOrNull { it.activityId == activityId && it.tag.equals(tag, true) }
+            // Preserve the local animal profile when its tag already exists.
             val animal = if (found != null) {
-                found.copy(productionUnitId = unitId, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).also { dao.updateAnimal(it) }
+                skipped++; found
             } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
             animalMap[oldId] = animal.id
         }
@@ -241,8 +252,10 @@ class FarmRepository(private val db: FarmDb) {
             val found = existingInventory.firstOrNull { it.name == name && it.category == category }
             val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            // Most importantly, do not reset a live stock balance from an older backup.
+            // The local quantity and its movement ledger must remain in agreement.
             val item = if (found != null) {
-                found.copy(quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).also { dao.updateInventoryItem(it) }
+                skipped++; found
             } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).let { it.copy(id = dao.insertInventoryItem(it)) }.also { existingInventory.add(it); added++ }
             inventoryMap[oldInventoryId] = item.id
         }
@@ -255,7 +268,8 @@ class FarmRepository(private val db: FarmDb) {
             val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
             val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"))
-            if (found != null) { dao.updateTask(task); skipped++ } else { dao.insertTask(task); existingTasks.add(task); added++ }
+            // An imported duplicate must never roll back a locally completed/edited task.
+            if (found != null) skipped++ else { dao.insertTask(task); existingTasks.add(task); added++ }
         }
         val movementRows = root.optJSONArray("inventoryMovements") ?: org.json.JSONArray()
         val existingMovements = dao.inventoryMovementsOnce().toMutableList()
