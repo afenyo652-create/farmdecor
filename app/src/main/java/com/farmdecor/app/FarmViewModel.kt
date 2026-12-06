@@ -68,6 +68,7 @@ class FarmRepository(private val db: FarmDb) {
     val units = dao.productionUnits()
     val tasks = dao.tasks()
     val inventory = dao.inventory()
+    val archivedInventory = dao.archivedInventory()
     val movements = dao.inventoryMovements()
     val activities = dao.activities(); val batches = dao.batches(); val records = dao.records()
     suspend fun saveProfile(profile: FarmProfile) = dao.saveFarmProfile(profile)
@@ -128,7 +129,14 @@ class FarmRepository(private val db: FarmDb) {
             reason = reason.trim()
         ))
     }
-    suspend fun deleteInventory(item: InventoryItem) = dao.deleteInventoryItem(item)
+    suspend fun archiveInventory(item: InventoryItem) = db.withTransaction {
+        val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
+        if (!current.isArchived) dao.updateInventoryItem(current.copy(isArchived = true))
+    }
+    suspend fun restoreInventory(item: InventoryItem) = db.withTransaction {
+        val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
+        if (current.isArchived) dao.updateInventoryItem(current.copy(isArchived = false))
+    }
 
     suspend fun addActivity(name: String, type: ActivityType) = db.withTransaction {
         val id = dao.insertActivity(FarmActivity(name = name, type = type))
@@ -289,7 +297,7 @@ class FarmRepository(private val db: FarmDb) {
             // The local quantity and its movement ledger must remain in agreement.
             val item = if (found != null) {
                 skipped++; found
-            } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).let { it.copy(id = dao.insertInventoryItem(it)) }.also {
+            } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes"), isArchived = row.optBoolean("isArchived", false)).let { it.copy(id = dao.insertInventoryItem(it)) }.also {
                 existingInventory.add(it)
                 newlyAddedInventoryIds.add(it.id)
                 added++
@@ -430,7 +438,8 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String) = viewModelScope.launch { repo.adjustInventory(i, delta, reason) }
-    fun deleteInventory(i: InventoryItem) = viewModelScope.launch { repo.deleteInventory(i) }
+    fun archiveInventory(i: InventoryItem) = viewModelScope.launch { repo.archiveInventory(i) }
+    fun restoreInventory(i: InventoryItem) = viewModelScope.launch { repo.restoreInventory(i) }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
     fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
     fun addBatch(activityId: Long, name: String) = viewModelScope.launch { repo.addBatch(activityId, name) }
