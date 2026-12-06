@@ -186,6 +186,7 @@ private fun TasksEditor(vm: FarmViewModel) {
 @Composable
 private fun InventoryEditor(vm: FarmViewModel) {
     val items by vm.inventory.collectAsStateWithLifecycle()
+    val archivedItems by vm.archivedInventory.collectAsStateWithLifecycle()
     val movements by vm.inventoryMovements.collectAsStateWithLifecycle()
     var historyFor by remember { mutableStateOf<InventoryItem?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -210,7 +211,23 @@ private fun InventoryEditor(vm: FarmViewModel) {
                         TextButton(onClick = { adjusting = item }) { Text("Adjust stock") }
                         TextButton(onClick = { historyFor = item }) { Text("History") }
                         TextButton(onClick = { editing = item }) { Text("Edit") }
-                        TextButton(onClick = { vm.deleteInventory(item) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { vm.archiveInventory(item) }) { Text("Archive") }
+                    }
+                }
+            }
+        }
+        if (archivedItems.isNotEmpty()) {
+            Text("Archived items (${archivedItems.size})", style = MaterialTheme.typography.titleSmall)
+            Text("Archived supplies are hidden from active stock and low-stock views. Their balances and movement history are retained.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            archivedItems.forEach { item ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(item.name, style = MaterialTheme.typography.titleSmall)
+                        Text("${item.category} · ${item.quantity} ${item.unit}")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { historyFor = item }) { Text("History") }
+                            TextButton(onClick = { vm.restoreInventory(item) }) { Text("Restore") }
+                        }
                     }
                 }
             }
