@@ -87,16 +87,12 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun deleteTask(task: FarmTask) = dao.deleteTask(task)
     suspend fun completeTask(task: FarmTask, completed: Boolean) = db.withTransaction {
         dao.updateTask(task.copy(completed = completed))
-        if (completed && task.repeatRule != "NONE") {
-            val calendar = Calendar.getInstance().apply { timeInMillis = task.dueDate }
-            when (task.repeatRule) {
-                "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
-                "WEEKLY" -> calendar.add(Calendar.DAY_OF_YEAR, 7)
-                "MONTHLY" -> calendar.add(Calendar.MONTH, 1)
+        if (completed) {
+            val nextDate = nextRecurringDueDate(task.dueDate, task.repeatRule)
+            if (nextDate != null) {
+                val alreadyExists = dao.tasksOnce().any { it.title == task.title && it.dueDate == nextDate && it.repeatRule == task.repeatRule && it.activityId == task.activityId && it.productionUnitId == task.productionUnitId }
+                if (!alreadyExists) dao.insertTask(task.copy(id = 0, dueDate = nextDate, completed = false))
             }
-            val nextDate = calendar.timeInMillis
-            val alreadyExists = dao.tasksOnce().any { it.title == task.title && it.dueDate == nextDate && it.repeatRule == task.repeatRule && it.activityId == task.activityId && it.productionUnitId == task.productionUnitId }
-            if (!alreadyExists) dao.insertTask(task.copy(id = 0, dueDate = nextDate, completed = false))
         }
     }
     suspend fun addInventory(item: InventoryItem): Long = db.withTransaction {
