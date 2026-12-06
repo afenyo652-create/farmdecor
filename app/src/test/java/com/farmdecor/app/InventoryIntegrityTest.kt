@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -94,6 +95,37 @@ class InventoryIntegrityTest {
         assertEquals("Feed - updated", requireNotNull(db.dao().inventoryItemOnce(item.id)).name)
     }
 
+    @Test fun archiveAndRestorePreserveBalanceAndMovementHistory() = runBlocking {
+        val item = newItem(8.0)
+        repository.adjustInventory(item, 3.0, "Delivery")
+        repository.archiveInventory(item)
+        assertTrue(requireNotNull(db.dao().inventoryItemOnce(item.id)).isArchived)
+        assertTrue(db.dao().inventory().first().isEmpty())
+        assertEquals(2, db.dao().inventoryMovementsOnce().size)
+
+        repository.restoreInventory(item)
+        assertFalse(requireNotNull(db.dao().inventoryItemOnce(item.id)).isArchived)
+        assertEquals(1, db.dao().inventory().first().size)
+        assertEquals(2, db.dao().inventoryMovementsOnce().size)
+    }
+
+    @Test fun backupRestoreRetainsArchivedInventoryStateAndHistory() = runBlocking {
+        val archived = InventoryItem(name = "Old feed", category = "Feed", quantity = 4.0, unit = "bags", isArchived = true)
+        val backup = createFullBackup(
+            profile = null, activities = emptyList(), batches = emptyList(), records = emptyList(),
+            units = emptyList(), tasks = emptyList(), inventory = listOf(archived),
+            movements = listOf(InventoryMovement(inventoryItemId = 0, movementType = "OPENING",
+                quantity = 4.0, reason = "Opening balance"))
+        )
+
+        repository.importFullBackup(backup)
+
+        val restored = db.dao().inventoryOnce().single()
+        assertTrue(restored.isArchived)
+        assertEquals(4.0, restored.quantity, 0.000001)
+        assertEquals(1, db.dao().inventoryMovementsOnce().size)
+    }
+
     @Test fun backupMergeDoesNotAttachOldMovementsToExistingLiveStock() = runBlocking {
         val localItem = newItem(15.0)
         val backupItem = InventoryItem(id = 44, name = localItem.name, category = localItem.category,
@@ -147,6 +179,43 @@ class MigrationEightToNineTest {
                 var found = false
                 while (cursor.moveToNext()) if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "includeInProfitability") found = true
                 assertTrue(found)
+            }
+        } finally {
+            helper.close()
+        }
+    }
+}
+
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationNineToTenTest {
+    @Test fun existingInventoryDefaultsToActiveAndMovementHistorySurvives() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE InventoryItem (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, reorderLevel REAL NOT NULL, activityId INTEGER, productionUnitId INTEGER, notes TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE InventoryMovement (id INTEGER NOT NULL PRIMARY KEY, inventoryItemId INTEGER NOT NULL, movementType TEXT NOT NULL, quantity REAL NOT NULL, date INTEGER NOT NULL, reason TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO InventoryItem (id, name, category, quantity, unit, reorderLevel, notes) VALUES (1, 'Feed', 'Feed', 6.0, 'bags', 0.0, '')")
+                    db.execSQL("INSERT INTO InventoryMovement (id, inventoryItemId, movementType, quantity, date, reason) VALUES (1, 1, 'OPENING', 6.0, 100, 'Opening balance')")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val database = helper.writableDatabase
+            MIGRATION_9_10.migrate(database)
+            database.query("SELECT isArchived, quantity FROM InventoryItem WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+                assertEquals(6.0, cursor.getDouble(1), 0.000001)
+            }
+            database.query("SELECT COUNT(*) FROM InventoryMovement WHERE inventoryItemId = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
             }
         } finally {
             helper.close()
