@@ -93,6 +93,30 @@ class InventoryIntegrityTest {
         assertEquals(1, movements.size)
         assertEquals("Feed - updated", requireNotNull(db.dao().inventoryItemOnce(item.id)).name)
     }
+
+    @Test fun backupMergeDoesNotAttachOldMovementsToExistingLiveStock() = runBlocking {
+        val localItem = newItem(15.0)
+        val backupItem = InventoryItem(id = 44, name = localItem.name, category = localItem.category,
+            quantity = 10.0, unit = localItem.unit)
+        val backup = createFullBackup(
+            profile = null,
+            activities = emptyList(),
+            batches = emptyList(),
+            records = emptyList(),
+            units = emptyList(),
+            tasks = emptyList(),
+            inventory = listOf(backupItem),
+            movements = listOf(InventoryMovement(inventoryItemId = 44, movementType = "OPENING",
+                quantity = 10.0, reason = "Opening balance"))
+        )
+
+        repository.importFullBackup(backup)
+
+        assertEquals(15.0, requireNotNull(db.dao().inventoryItemOnce(localItem.id)).quantity, 0.000001)
+        val movements = db.dao().inventoryMovementsOnce()
+        assertEquals(1, movements.size)
+        assertEquals(15.0, movements.single().quantity, 0.000001)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
