@@ -67,7 +67,8 @@ data class InventoryItem(
     val reorderLevel: Double = 0.0,
     val activityId: Long? = null,
     val productionUnitId: Long? = null,
-    val notes: String = ""
+    val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val isArchived: Boolean = false
 )
 
 @Entity(
@@ -249,10 +250,10 @@ data class MarketPrice(
     @Insert suspend fun insertTask(task: FarmTask): Long
     @Update suspend fun updateTask(task: FarmTask)
     @Delete suspend fun deleteTask(task: FarmTask)
-    @Query("SELECT * FROM InventoryItem ORDER BY name COLLATE NOCASE") fun inventory(): Flow<List<InventoryItem>>
+    @Query("SELECT * FROM InventoryItem WHERE isArchived = 0 ORDER BY name COLLATE NOCASE") fun inventory(): Flow<List<InventoryItem>>
+    @Query("SELECT * FROM InventoryItem WHERE isArchived = 1 ORDER BY name COLLATE NOCASE") fun archivedInventory(): Flow<List<InventoryItem>>
     @Insert suspend fun insertInventoryItem(item: InventoryItem): Long
     @Update suspend fun updateInventoryItem(item: InventoryItem)
-    @Delete suspend fun deleteInventoryItem(item: InventoryItem)
     @Query("SELECT * FROM InventoryMovement ORDER BY date DESC") fun inventoryMovements(): Flow<List<InventoryMovement>>
     @Query("SELECT * FROM InventoryMovement WHERE inventoryItemId = :itemId ORDER BY date DESC") fun inventoryMovements(itemId: Long): Flow<List<InventoryMovement>>
     @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
@@ -299,13 +300,13 @@ data class MarketPrice(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 9, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 10, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { inst = it } }
     }
 }
 
@@ -399,5 +400,13 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE FinanceEntry ADD COLUMN includeInProfitability INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+
+/** v9 -> v10 allows inventory to be archived without deleting its stock movement history. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE InventoryItem ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
     }
 }
