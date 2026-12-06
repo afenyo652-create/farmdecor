@@ -101,11 +101,32 @@ class FarmRepository(private val db: FarmDb) {
         dao.insertInventoryMovement(InventoryMovement(inventoryItemId = id, movementType = "OPENING", quantity = item.quantity, reason = "Opening balance"))
         id
     }
-    suspend fun updateInventory(item: InventoryItem) { require(item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0); dao.updateInventoryItem(item) }
+    suspend fun updateInventory(item: InventoryItem) = db.withTransaction {
+        require(item.id > 0L && item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0)
+        val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
+        val delta = item.quantity - current.quantity
+        dao.updateInventoryItem(item.copy(quantity = item.quantity))
+        if (delta != 0.0) {
+            dao.insertInventoryMovement(InventoryMovement(
+                inventoryItemId = item.id,
+                movementType = if (delta > 0.0) "STOCK_IN" else "STOCK_OUT",
+                quantity = kotlin.math.abs(delta),
+                reason = "Manual quantity correction"
+            ))
+        }
+    }
     suspend fun adjustInventory(item: InventoryItem, delta: Double, reason: String) = db.withTransaction {
-        require(delta.isFinite() && item.quantity.isFinite() && delta != 0.0 && (item.quantity + delta).isFinite() && item.quantity + delta >= 0.0)
-        dao.updateInventoryItem(item.copy(quantity = item.quantity + delta))
-        dao.insertInventoryMovement(InventoryMovement(inventoryItemId = item.id, movementType = if (delta > 0) "STOCK_IN" else "STOCK_OUT", quantity = kotlin.math.abs(delta), reason = reason.trim()))
+        require(item.id > 0L && delta.isFinite() && delta != 0.0 && reason.isNotBlank())
+        val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
+        val updatedQuantity = current.quantity + delta
+        require(current.quantity.isFinite() && updatedQuantity.isFinite() && updatedQuantity >= 0.0)
+        dao.updateInventoryItem(current.copy(quantity = updatedQuantity))
+        dao.insertInventoryMovement(InventoryMovement(
+            inventoryItemId = current.id,
+            movementType = if (delta > 0.0) "STOCK_IN" else "STOCK_OUT",
+            quantity = kotlin.math.abs(delta),
+            reason = reason.trim()
+        ))
     }
     suspend fun deleteInventory(item: InventoryItem) = dao.deleteInventoryItem(item)
 
