@@ -406,6 +406,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val units = repo.units.state()
     val tasks = repo.tasks.state()
     val inventory = repo.inventory.state()
+    val archivedInventory = repo.archivedInventory.state()
     val inventoryMovements = repo.movements.state()
     /** null = still loading, so existing users never see the first-run setup by mistake. */
     val hasActivities = repo.activities.map<List<FarmActivity>, Boolean?> { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
