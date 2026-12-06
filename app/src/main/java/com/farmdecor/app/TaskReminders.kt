@@ -33,7 +33,14 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         val now = System.currentTimeMillis()
         val horizon = now + TimeUnit.HOURS.toMillis(24)
         val prefs = ctx.getSharedPreferences("task_reminder_state", Context.MODE_PRIVATE)
-        FarmDb.get(ctx).dao().tasksOnce().filter { !it.completed && it.dueDate in now..horizon }.forEach { task ->
+        val tasks = FarmDb.get(ctx).dao().tasksOnce()
+        // Keep only deduplication markers for current, incomplete tasks. This removes
+        // stale keys after tasks are deleted, completed or rescheduled.
+        val activeReminderKeys = tasks.filter { !it.completed }.mapTo(mutableSetOf()) { "${it.id}_${it.dueDate}" }
+        prefs.edit().apply {
+            prefs.all.keys.filter { it !in activeReminderKeys }.forEach(::remove)
+        }.apply()
+        tasks.filter { !it.completed && it.dueDate in now..horizon }.forEach { task ->
             val key = "${task.id}_${task.dueDate}"
             if (!prefs.getBoolean(key, false)) {
                 val day = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.dueDate))
@@ -45,7 +52,8 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setAutoCancel(true)
                     .build()
-                manager.notify(task.id.toInt(), notification)
+                // A tag preserves the full Long task ID; narrowing it to Int could collide.
+                manager.notify("farm_task_${task.id}", 0, notification)
                 prefs.edit().putBoolean(key, true).apply()
             }
         }
