@@ -258,6 +258,7 @@ data class MarketPrice(
     @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
     @Query("SELECT * FROM FarmTask") suspend fun tasksOnce(): List<FarmTask>
     @Query("SELECT * FROM InventoryItem") suspend fun inventoryOnce(): List<InventoryItem>
+    @Query("SELECT * FROM InventoryItem WHERE id = :itemId LIMIT 1") suspend fun inventoryItemOnce(itemId: Long): InventoryItem?
     @Query("SELECT * FROM ProductionUnit") suspend fun unitsOnce(): List<ProductionUnit>
     @Query("SELECT * FROM InventoryMovement") suspend fun inventoryMovementsOnce(): List<InventoryMovement>
     @Query("SELECT * FROM FarmProfile WHERE id = 1") suspend fun profileOnceForBackup(): FarmProfile?
