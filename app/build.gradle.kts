@@ -27,6 +27,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     ksp("androidx.room:room-compiler:2.6.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13.2")
 }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
