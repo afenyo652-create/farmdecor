@@ -136,6 +136,14 @@ class FarmRepository(private val db: FarmDb) {
         val root = org.json.JSONObject(text)
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup" && root.optInt("schemaVersion") == 1) { "Unsupported FarmDecor backup" }
+        // A schema-versioned full backup must contain every collection. Reject incomplete
+        // documents before touching the database instead of silently restoring partial data.
+        val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
+            "inventoryMovements", "productionLogs", "animals", "animalEvents", "parties", "financeEntries",
+            "budgets", "marketPrices")
+        require(requiredCollections.all { root.optJSONArray(it) != null }) {
+            "This backup is incomplete or damaged. No data was changed."
+        }
         // Import is an additive merge: never replace profile data already on this device.
         if (dao.farmProfileOnce() == null) {
             root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"))) }
