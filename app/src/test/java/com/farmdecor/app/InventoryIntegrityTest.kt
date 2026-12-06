@@ -1,0 +1,131 @@
+package com.farmdecor.app
+
+import android.content.Context
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class InventoryIntegrityTest {
+    private lateinit var db: FarmDb
+    private lateinit var repository: FarmRepository
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(
+            RuntimeEnvironment.getApplication(),
+            FarmDb::class.java
+        ).allowMainThreadQueries().build()
+        repository = FarmRepository(db)
+    }
+
+    @After fun tearDown() {
+        db.close()
+    }
+
+    private suspend fun newItem(quantity: Double = 10.0): InventoryItem {
+        val id = repository.addInventory(
+            InventoryItem(name = "Feed", category = "Feed", quantity = quantity, unit = "kg")
+        )
+        return requireNotNull(db.dao().inventoryItemOnce(id))
+    }
+
+    @Test fun openingBalanceIsRecordedInMovementLedger() = runBlocking {
+        val item = newItem(12.5)
+        val movements = db.dao().inventoryMovementsOnce()
+        assertEquals(1, movements.size)
+        assertEquals(item.id, movements.single().inventoryItemId)
+        assertEquals("OPENING", movements.single().movementType)
+        assertEquals(12.5, movements.single().quantity, 0.000001)
+    }
+
+    @Test fun quantityEditRecordsTheDifferenceAsAStockMovement() = runBlocking {
+        val item = newItem(10.0)
+        repository.updateInventory(item.copy(quantity = 7.0))
+
+        val saved = requireNotNull(db.dao().inventoryItemOnce(item.id))
+        val movements = db.dao().inventoryMovementsOnce()
+        assertEquals(7.0, saved.quantity, 0.000001)
+        assertEquals(2, movements.size)
+        val correction = movements.first { it.movementType == "STOCK_OUT" }
+        assertEquals(3.0, correction.quantity, 0.000001)
+        assertEquals("Manual quantity correction", correction.reason)
+    }
+
+    @Test fun adjustmentUsesCurrentDatabaseBalanceNotStaleScreenValue() = runBlocking {
+        val staleItem = newItem(10.0)
+        repository.adjustInventory(staleItem, 5.0, "Received delivery")
+        repository.adjustInventory(staleItem, 2.0, "Found extra stock")
+
+        val saved = requireNotNull(db.dao().inventoryItemOnce(staleItem.id))
+        assertEquals(17.0, saved.quantity, 0.000001)
+        val movements = db.dao().inventoryMovementsOnce()
+        assertEquals(3, movements.size)
+        assertEquals(5.0, movements.first { it.reason == "Received delivery" }.quantity, 0.000001)
+        assertEquals(2.0, movements.first { it.reason == "Found extra stock" }.quantity, 0.000001)
+    }
+
+    @Test fun invalidStockOutDoesNotChangeBalanceOrLedger() = runBlocking {
+        val item = newItem(10.0)
+        val result = runCatching { repository.adjustInventory(item, -11.0, "Invalid issue") }
+
+        assertTrue(result.isFailure)
+        assertEquals(10.0, requireNotNull(db.dao().inventoryItemOnce(item.id)).quantity, 0.000001)
+        assertEquals(1, db.dao().inventoryMovementsOnce().size)
+    }
+
+    @Test fun zeroQuantityDifferenceDoesNotCreateSpuriousMovement() = runBlocking {
+        val item = newItem(10.0)
+        repository.updateInventory(item.copy(name = "Feed - updated"))
+        val movements = db.dao().inventoryMovementsOnce()
+        assertEquals(1, movements.size)
+        assertEquals("Feed - updated", requireNotNull(db.dao().inventoryItemOnce(item.id)).name)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationEightToNineTest {
+    @Test fun existingFinanceRowsReceiveFalseProfitabilityDefault() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(8) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE FinanceEntry (id INTEGER NOT NULL PRIMARY KEY, entryType TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO FinanceEntry (id, entryType) VALUES (1, 'EXPENSE')")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val database = helper.writableDatabase
+            MIGRATION_8_9.migrate(database)
+            database.query("SELECT includeInProfitability FROM FinanceEntry WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+                assertFalse(cursor.isNull(0))
+            }
+            database.query("PRAGMA table_info(FinanceEntry)").use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == "includeInProfitability") found = true
+                assertTrue(found)
+            }
+        } finally {
+            helper.close()
+        }
+    }
+}
