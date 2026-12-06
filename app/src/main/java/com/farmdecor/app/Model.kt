@@ -1,0 +1,402 @@
+package com.farmdecor.app
+import android.content.Context
+import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+// Enum constant names are stored in the database and in backup files: NEVER rename them, only add new ones.
+enum class ActivityType(val label: String) { CROPS("Crops"), POULTRY("Poultry"), LIVESTOCK("Livestock"), FISH("Fish"), GARDEN("Garden"), OTHER("Other") }
+enum class RecordKind(val label: String) { EXPENSE("Expense"), INCOME("Income"), PRODUCTION("Production"), STOCK("Stock"), EVENT("Event"), HOME_USE("Used at home") }
+
+@Entity data class FarmProfile(
+    @PrimaryKey val id: Int = 1,
+    val farmName: String = "",
+    val ownerName: String = "",
+    val location: String = "",
+    val description: String = "",
+    val currencyCode: String = "GHS"
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("activityId")]
+)
+data class ProductionUnit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val activityId: Long,
+    val name: String,
+    val unitType: String,
+    @ColumnInfo(defaultValue = "''") val varietySpeciesBreed: String = "",
+    val size: Double = 0.0,
+    val sizeUnit: String = "",
+    val locationNote: String = "",
+    val notes: String = ""
+)
+
+@Entity(
+    foreignKeys = [
+        ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("activityId"), Index("productionUnitId"), Index("dueDate")]
+)
+data class FarmTask(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val category: String,
+    val dueDate: Long,
+    val activityId: Long? = null,
+    val productionUnitId: Long? = null,
+    val completed: Boolean = false,
+    val repeatRule: String = "NONE",
+    val notes: String = ""
+)
+
+@Entity(
+    foreignKeys = [
+        ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("activityId"), Index("productionUnitId"), Index("name")]
+)
+data class InventoryItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val category: String,
+    val quantity: Double,
+    val unit: String,
+    val reorderLevel: Double = 0.0,
+    val activityId: Long? = null,
+    val productionUnitId: Long? = null,
+    val notes: String = ""
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(InventoryItem::class, ["id"], ["inventoryItemId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("inventoryItemId"), Index("date")]
+)
+data class InventoryMovement(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val inventoryItemId: Long,
+    val movementType: String,
+    val quantity: Double,
+    val date: Long = System.currentTimeMillis(),
+    val reason: String = ""
+)
+
+@Entity data class FarmActivity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val type: ActivityType)
+
+/** One batch (poultry, fish, livestock) or season (crops, garden). Profit is judged per batch. */
+@Entity(foreignKeys = [ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.CASCADE)], indices = [Index("activityId")])
+data class Batch(@PrimaryKey(autoGenerate = true) val id: Long = 0, val activityId: Long, val name: String, val startDate: Long,
+    @ColumnInfo(defaultValue = "0") val closed: Boolean = false)
+
+/** Money is stored in whole pesewas (GH₵1 = 100) to avoid decimal rounding errors. templateId is a stable ID that drives stock logic. */
+@Entity(foreignKeys = [ForeignKey(Batch::class, ["id"], ["batchId"], onDelete = ForeignKey.CASCADE)], indices = [Index("batchId")])
+data class FarmRecord(@PrimaryKey(autoGenerate = true) val id: Long = 0, val batchId: Long, val kind: RecordKind, val templateId: String?,
+    val label: String, val amountPesewas: Long, val quantity: Double, val unit: String, val note: String, val date: Long)
+
+
+/** Enterprise-specific production observations. Metric names are stable user-facing labels, e.g. eggs collected, feed used, average weight, harvest yield, water pH. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Batch::class, ["id"], ["batchId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("activityId"), Index("batchId"), Index("productionUnitId"), Index("recordedAt")]
+)
+data class ProductionLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val activityId: Long,
+    val batchId: Long? = null,
+    val productionUnitId: Long? = null,
+    val metric: String,
+    val quantity: Double,
+    val unit: String,
+    val recordedAt: Long = System.currentTimeMillis(),
+    val notes: String = ""
+)
+
+@Entity(
+    foreignKeys = [
+        ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("activityId"), Index("productionUnitId"), Index("tag")]
+)
+data class LivestockAnimal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val activityId: Long,
+    val productionUnitId: Long? = null,
+    val tag: String,
+    val name: String = "",
+    val species: String = "",
+    val sex: String = "Unknown",
+    val birthDate: Long? = null,
+    val acquiredDate: Long = System.currentTimeMillis(),
+    val status: String = "Active",
+    val notes: String = ""
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(LivestockAnimal::class, ["id"], ["animalId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("animalId"), Index("date")]
+)
+data class AnimalEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val animalId: Long,
+    val eventType: String,
+    val date: Long = System.currentTimeMillis(),
+    val quantity: Double = 0.0,
+    val unit: String = "",
+    val details: String = "",
+    val notes: String = ""
+)
+
+
+
+/** A farm trading contact. Role is BUYER, SUPPLIER or BOTH. */
+@Entity(indices = [Index("name"), Index("role")])
+data class TradingParty(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val role: String,
+    val phone: String = "",
+    val location: String = "",
+    val notes: String = ""
+)
+
+/**
+ * Commercial ledger entry. Types: SALE, PURCHASE, INCOME, EXPENSE.
+ * amountPesewas is the full transaction value; paidPesewas is the amount actually received/paid.
+ * includeInProfitability marks only a batch-linked purchase/expense that is recognised as a consumed production cost.
+ * Never infer audited profit from this ledger alone: unrecorded costs may exist.
+ */
+@Entity(
+    foreignKeys = [
+        ForeignKey(TradingParty::class, ["id"], ["partyId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(Batch::class, ["id"], ["batchId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ],
+    indices = [Index("partyId"), Index("activityId"), Index("batchId"), Index("productionUnitId"), Index("date"), Index("entryType")]
+)
+data class FinanceEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val entryType: String,
+    val category: String,
+    val description: String,
+    val amountPesewas: Long,
+    val paidPesewas: Long,
+    val quantity: Double = 0.0,
+    val unit: String = "",
+    val date: Long = System.currentTimeMillis(),
+    val dueDate: Long? = null,
+    val partyId: Long? = null,
+    val activityId: Long? = null,
+    val batchId: Long? = null,
+    val productionUnitId: Long? = null,
+    val paymentMethod: String = "Cash",
+    val reference: String = "",
+    val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val includeInProfitability: Boolean = false
+)
+
+/** Monthly budget by category. Month is stored as YYYY-MM to avoid timezone ambiguity. */
+@Entity(indices = [Index("month"), Index("category")])
+data class FarmBudget(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val month: String,
+    val category: String,
+    val budgetPesewas: Long,
+    val notes: String = ""
+)
+
+/** Manually captured market observation; source, market and date are mandatory provenance fields. */
+@Entity(indices = [Index("commodity"), Index("market"), Index("observedAt")])
+data class MarketPrice(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val commodity: String,
+    val pricePesewas: Long,
+    val unit: String,
+    val market: String,
+    val source: String,
+    val observedAt: Long = System.currentTimeMillis(),
+    val notes: String = ""
+)
+
+@Dao interface FarmDao {
+    @Query("SELECT * FROM LivestockAnimal ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
+    @Query("SELECT * FROM AnimalEvent ORDER BY date DESC") fun animalEvents(): Flow<List<AnimalEvent>>
+    @Query("SELECT * FROM LivestockAnimal") suspend fun animalsOnce(): List<LivestockAnimal>
+    @Query("SELECT * FROM AnimalEvent") suspend fun animalEventsOnce(): List<AnimalEvent>
+    @Insert suspend fun insertAnimal(animal: LivestockAnimal): Long
+    @Update suspend fun updateAnimal(animal: LivestockAnimal)
+    @Delete suspend fun deleteAnimal(animal: LivestockAnimal)
+    @Insert suspend fun insertAnimalEvent(event: AnimalEvent)
+    @Delete suspend fun deleteAnimalEvent(event: AnimalEvent)
+    @Query("SELECT * FROM ProductionLog ORDER BY recordedAt DESC") fun productionLogs(): Flow<List<ProductionLog>>
+    @Query("SELECT * FROM ProductionLog") suspend fun productionLogsOnce(): List<ProductionLog>
+    @Insert suspend fun insertProductionLog(log: ProductionLog)
+    @Update suspend fun updateProductionLog(log: ProductionLog)
+    @Delete suspend fun deleteProductionLog(log: ProductionLog)
+    @Query("SELECT * FROM FarmProfile WHERE id = 1") fun farmProfile(): Flow<FarmProfile?>
+    @Query("SELECT * FROM FarmProfile WHERE id = 1") suspend fun farmProfileOnce(): FarmProfile?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveFarmProfile(profile: FarmProfile)
+    @Query("SELECT * FROM ProductionUnit ORDER BY id") fun productionUnits(): Flow<List<ProductionUnit>>
+    @Insert suspend fun insertProductionUnit(unit: ProductionUnit): Long
+    @Update suspend fun updateProductionUnit(unit: ProductionUnit)
+    @Delete suspend fun deleteProductionUnit(unit: ProductionUnit)
+    @Query("SELECT * FROM FarmTask ORDER BY dueDate") fun tasks(): Flow<List<FarmTask>>
+    @Insert suspend fun insertTask(task: FarmTask): Long
+    @Update suspend fun updateTask(task: FarmTask)
+    @Delete suspend fun deleteTask(task: FarmTask)
+    @Query("SELECT * FROM InventoryItem ORDER BY name COLLATE NOCASE") fun inventory(): Flow<List<InventoryItem>>
+    @Insert suspend fun insertInventoryItem(item: InventoryItem): Long
+    @Update suspend fun updateInventoryItem(item: InventoryItem)
+    @Delete suspend fun deleteInventoryItem(item: InventoryItem)
+    @Query("SELECT * FROM InventoryMovement ORDER BY date DESC") fun inventoryMovements(): Flow<List<InventoryMovement>>
+    @Query("SELECT * FROM InventoryMovement WHERE inventoryItemId = :itemId ORDER BY date DESC") fun inventoryMovements(itemId: Long): Flow<List<InventoryMovement>>
+    @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
+    @Query("SELECT * FROM FarmTask") suspend fun tasksOnce(): List<FarmTask>
+    @Query("SELECT * FROM InventoryItem") suspend fun inventoryOnce(): List<InventoryItem>
+    @Query("SELECT * FROM ProductionUnit") suspend fun unitsOnce(): List<ProductionUnit>
+    @Query("SELECT * FROM InventoryMovement") suspend fun inventoryMovementsOnce(): List<InventoryMovement>
+    @Query("SELECT * FROM FarmProfile WHERE id = 1") suspend fun profileOnceForBackup(): FarmProfile?
+    @Query("SELECT * FROM FarmActivity ORDER BY id") fun activities(): Flow<List<FarmActivity>>
+    @Query("SELECT * FROM Batch ORDER BY id") fun batches(): Flow<List<Batch>>
+    @Query("SELECT * FROM FarmRecord ORDER BY date DESC") fun records(): Flow<List<FarmRecord>>
+    @Query("SELECT * FROM FarmActivity") suspend fun activitiesOnce(): List<FarmActivity>
+    @Query("SELECT * FROM Batch") suspend fun batchesOnce(): List<Batch>
+    @Query("SELECT * FROM FarmRecord") suspend fun recordsOnce(): List<FarmRecord>
+    @Insert suspend fun insertActivity(a: FarmActivity): Long
+    @Insert suspend fun insertBatch(b: Batch): Long
+    @Insert suspend fun insertRecord(r: FarmRecord): Long
+    @Update suspend fun updateBatch(b: Batch)
+    @Update suspend fun updateRecord(r: FarmRecord)
+    @Delete suspend fun deleteRecord(r: FarmRecord)
+    @Query("DELETE FROM FarmActivity WHERE id = :id") suspend fun deleteActivity(id: Long)
+
+    @Query("SELECT * FROM TradingParty ORDER BY name COLLATE NOCASE") fun parties(): Flow<List<TradingParty>>
+    @Query("SELECT * FROM TradingParty") suspend fun partiesOnce(): List<TradingParty>
+    @Insert suspend fun insertParty(party: TradingParty): Long
+    @Update suspend fun updateParty(party: TradingParty)
+    @Delete suspend fun deleteParty(party: TradingParty)
+    @Query("SELECT * FROM FinanceEntry ORDER BY date DESC, id DESC") fun financeEntries(): Flow<List<FinanceEntry>>
+    @Query("SELECT * FROM FinanceEntry") suspend fun financeEntriesOnce(): List<FinanceEntry>
+    @Insert suspend fun insertFinanceEntry(entry: FinanceEntry): Long
+    @Update suspend fun updateFinanceEntry(entry: FinanceEntry)
+    @Delete suspend fun deleteFinanceEntry(entry: FinanceEntry)
+    @Query("SELECT * FROM FarmBudget ORDER BY month DESC, category") fun budgets(): Flow<List<FarmBudget>>
+    @Query("SELECT * FROM FarmBudget") suspend fun budgetsOnce(): List<FarmBudget>
+    @Query("SELECT * FROM FarmBudget WHERE month = :month AND category = :category LIMIT 1") suspend fun budgetFor(month: String, category: String): FarmBudget?
+    @Insert suspend fun insertBudget(budget: FarmBudget): Long
+    @Update suspend fun updateBudget(budget: FarmBudget)
+    @Delete suspend fun deleteBudget(budget: FarmBudget)
+    @Query("SELECT * FROM MarketPrice ORDER BY observedAt DESC") fun marketPrices(): Flow<List<MarketPrice>>
+    @Query("SELECT * FROM MarketPrice") suspend fun marketPricesOnce(): List<MarketPrice>
+    @Insert suspend fun insertMarketPrice(price: MarketPrice): Long
+    @Delete suspend fun deleteMarketPrice(price: MarketPrice)
+}
+
+// Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 9, exportSchema = true)
+abstract class FarmDb : RoomDatabase() {
+    abstract fun dao(): FarmDao
+    companion object {
+        @Volatile private var inst: FarmDb? = null
+        fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build().also { inst = it } }
+    }
+}
+
+/** v1 -> v2: batches can be closed. Existing batches stay open. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE Batch ADD COLUMN closed INTEGER NOT NULL DEFAULT 0") }
+}
+
+
+/** v2 -> v3 adds the farm profile, production locations, tasks and inventory. Existing records remain untouched. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS FarmProfile (id INTEGER NOT NULL, farmName TEXT NOT NULL, ownerName TEXT NOT NULL, location TEXT NOT NULL, description TEXT NOT NULL, currencyCode TEXT NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS ProductionUnit (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, activityId INTEGER NOT NULL, name TEXT NOT NULL, unitType TEXT NOT NULL, size REAL NOT NULL, sizeUnit TEXT NOT NULL, locationNote TEXT NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ProductionUnit_activityId ON ProductionUnit(activityId)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS FarmTask (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, dueDate INTEGER NOT NULL, activityId INTEGER, productionUnitId INTEGER, completed INTEGER NOT NULL, repeatRule TEXT NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_activityId ON FarmTask(activityId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_productionUnitId ON FarmTask(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_dueDate ON FarmTask(dueDate)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS InventoryItem (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, reorderLevel REAL NOT NULL, activityId INTEGER, productionUnitId INTEGER, notes TEXT NOT NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_InventoryItem_activityId ON InventoryItem(activityId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_InventoryItem_productionUnitId ON InventoryItem(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_InventoryItem_name ON InventoryItem(name)")
+    }
+}
+
+/** v3 -> v4 adds an auditable inventory movement ledger. Existing quantities are preserved. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS InventoryMovement (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, inventoryItemId INTEGER NOT NULL, movementType TEXT NOT NULL, quantity REAL NOT NULL, date INTEGER NOT NULL, reason TEXT NOT NULL, FOREIGN KEY(inventoryItemId) REFERENCES InventoryItem(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_InventoryMovement_inventoryItemId ON InventoryMovement(inventoryItemId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_InventoryMovement_date ON InventoryMovement(date)")
+    }
+}
+
+
+/** v4 -> v5 adds enterprise-specific production observations; existing farm records are untouched. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS ProductionLog (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, activityId INTEGER NOT NULL, batchId INTEGER, productionUnitId INTEGER, metric TEXT NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, recordedAt INTEGER NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(batchId) REFERENCES Batch(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ProductionLog_activityId ON ProductionLog(activityId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ProductionLog_batchId ON ProductionLog(batchId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ProductionLog_productionUnitId ON ProductionLog(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ProductionLog_recordedAt ON ProductionLog(recordedAt)")
+    }
+}
+
+
+/** v5 -> v6 adds individual livestock profiles and their dated event history. Existing production logs remain untouched. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS LivestockAnimal (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, activityId INTEGER NOT NULL, productionUnitId INTEGER, tag TEXT NOT NULL, name TEXT NOT NULL, species TEXT NOT NULL, sex TEXT NOT NULL, birthDate INTEGER, acquiredDate INTEGER NOT NULL, status TEXT NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LivestockAnimal_activityId ON LivestockAnimal(activityId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LivestockAnimal_productionUnitId ON LivestockAnimal(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LivestockAnimal_tag ON LivestockAnimal(tag)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS AnimalEvent (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, animalId INTEGER NOT NULL, eventType TEXT NOT NULL, date INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, details TEXT NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(animalId) REFERENCES LivestockAnimal(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_AnimalEvent_animalId ON AnimalEvent(animalId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_AnimalEvent_date ON AnimalEvent(date)")
+    }
+}
+
+
+/** v6 -> v7 adds a free-text crop variety, fish species or livestock/poultry breed descriptor to each production unit. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE ProductionUnit ADD COLUMN varietySpeciesBreed TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+
+/** v7 -> v8 adds the Stage 3 commercial ledger, trading contacts, budgets and sourced market observations. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS TradingParty (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, role TEXT NOT NULL, phone TEXT NOT NULL, location TEXT NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_TradingParty_name ON TradingParty(name)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_TradingParty_role ON TradingParty(role)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS FinanceEntry (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, entryType TEXT NOT NULL, category TEXT NOT NULL, description TEXT NOT NULL, amountPesewas INTEGER NOT NULL, paidPesewas INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, date INTEGER NOT NULL, dueDate INTEGER, partyId INTEGER, activityId INTEGER, batchId INTEGER, productionUnitId INTEGER, paymentMethod TEXT NOT NULL, reference TEXT NOT NULL, notes TEXT NOT NULL, FOREIGN KEY(partyId) REFERENCES TradingParty(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(batchId) REFERENCES Batch(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        listOf("partyId", "activityId", "batchId", "productionUnitId", "date", "entryType").forEach { db.execSQL("CREATE INDEX IF NOT EXISTS index_FinanceEntry_$it ON FinanceEntry($it)") }
+        db.execSQL("CREATE TABLE IF NOT EXISTS FarmBudget (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, month TEXT NOT NULL, category TEXT NOT NULL, budgetPesewas INTEGER NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmBudget_month ON FarmBudget(month)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmBudget_category ON FarmBudget(category)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS MarketPrice (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, commodity TEXT NOT NULL, pricePesewas INTEGER NOT NULL, unit TEXT NOT NULL, market TEXT NOT NULL, source TEXT NOT NULL, observedAt INTEGER NOT NULL, notes TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_MarketPrice_commodity ON MarketPrice(commodity)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_MarketPrice_market ON MarketPrice(market)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_MarketPrice_observedAt ON MarketPrice(observedAt)")
+    }
+}
+
+
+/** v8 -> v9 marks which purchase/expense entries are recognised as production costs. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE FinanceEntry ADD COLUMN includeInProfitability INTEGER NOT NULL DEFAULT 0")
+    }
+}

@@ -1,0 +1,397 @@
+package com.farmdecor.app
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.*
+
+/** All database access goes through here, so screens never touch Room directly. */
+class FarmRepository(private val db: FarmDb) {
+    private val dao = db.dao()
+    val productionLogs = dao.productionLogs()
+    val parties = dao.parties()
+    val financeEntries = dao.financeEntries()
+    val budgets = dao.budgets()
+    val marketPrices = dao.marketPrices()
+    val animals = dao.animals()
+    val animalEvents = dao.animalEvents()
+    suspend fun addAnimal(animal: LivestockAnimal) = db.withTransaction {
+        require(animal.tag.isNotBlank() && dao.animalsOnce().none { it.activityId == animal.activityId && it.tag.equals(animal.tag.trim(), true) })
+        if (animal.productionUnitId != null) require(dao.unitsOnce().any { it.id == animal.productionUnitId && it.activityId == animal.activityId })
+        dao.insertAnimal(animal.copy(tag = animal.tag.trim()))
+    }
+    suspend fun updateAnimal(animal: LivestockAnimal) = db.withTransaction {
+        require(animal.tag.isNotBlank() && dao.animalsOnce().none { it.id != animal.id && it.activityId == animal.activityId && it.tag.equals(animal.tag.trim(), true) })
+        if (animal.productionUnitId != null) require(dao.unitsOnce().any { it.id == animal.productionUnitId && it.activityId == animal.activityId })
+        dao.updateAnimal(animal.copy(tag = animal.tag.trim()))
+    }
+    suspend fun deleteAnimal(animal: LivestockAnimal) = dao.deleteAnimal(animal)
+    suspend fun addAnimalEvent(event: AnimalEvent) { require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0); dao.insertAnimalEvent(event) }
+    suspend fun deleteAnimalEvent(event: AnimalEvent) = dao.deleteAnimalEvent(event)
+    suspend fun saveParty(party: TradingParty) { require(party.name.isNotBlank() && party.role in listOf("BUYER", "SUPPLIER", "BOTH")); if (party.id == 0L) dao.insertParty(party) else dao.updateParty(party) }
+    suspend fun deleteParty(party: TradingParty) = dao.deleteParty(party)
+    suspend fun saveFinanceEntry(entry: FinanceEntry) {
+        require(entry.entryType in listOf("SALE", "PURCHASE", "INCOME", "EXPENSE") && entry.category.isNotBlank() && entry.amountPesewas > 0 && entry.paidPesewas in 0..entry.amountPesewas && entry.quantity.isFinite() && entry.quantity >= 0.0)
+        if (entry.batchId != null) require(entry.activityId != null && dao.batchesOnce().any { it.id == entry.batchId && it.activityId == entry.activityId })
+        if (entry.productionUnitId != null) require(entry.activityId != null && dao.unitsOnce().any { it.id == entry.productionUnitId && it.activityId == entry.activityId })
+        if (entry.includeInProfitability) require(entry.entryType in listOf("PURCHASE", "EXPENSE"))
+        if (entry.id == 0L) dao.insertFinanceEntry(entry) else dao.updateFinanceEntry(entry)
+    }
+    suspend fun deleteFinanceEntry(entry: FinanceEntry) = dao.deleteFinanceEntry(entry)
+    suspend fun saveBudget(budget: FarmBudget) = db.withTransaction {
+        require(budget.month.matches(Regex("\\d{4}-\\d{2}")) && budget.month.substringAfter("-").toIntOrNull()?.let { it in 1..12 } == true && budget.category.isNotBlank() && budget.budgetPesewas >= 0)
+        val existing = dao.budgetFor(budget.month, budget.category)
+        if (existing == null) dao.insertBudget(budget) else dao.updateBudget(existing.copy(budgetPesewas = budget.budgetPesewas, notes = budget.notes))
+    }
+    suspend fun deleteBudget(budget: FarmBudget) = dao.deleteBudget(budget)
+    suspend fun addMarketPrice(price: MarketPrice) { require(price.pricePesewas > 0 && price.commodity.isNotBlank() && price.unit.isNotBlank() && price.market.isNotBlank() && price.source.isNotBlank()); dao.insertMarketPrice(price) }
+    suspend fun deleteMarketPrice(price: MarketPrice) = dao.deleteMarketPrice(price)
+    suspend fun addProductionLog(log: ProductionLog) {
+        require(log.metric.isNotBlank() && log.unit.isNotBlank() && log.quantity.isFinite() && log.quantity >= 0.0)
+        if (log.batchId != null) require(dao.batchesOnce().any { it.id == log.batchId && it.activityId == log.activityId })
+        if (log.productionUnitId != null) require(dao.unitsOnce().any { it.id == log.productionUnitId && it.activityId == log.activityId })
+        dao.insertProductionLog(log)
+    }
+    suspend fun updateProductionLog(log: ProductionLog) {
+        require(log.metric.isNotBlank() && log.unit.isNotBlank() && log.quantity.isFinite() && log.quantity >= 0.0)
+        if (log.batchId != null) require(dao.batchesOnce().any { it.id == log.batchId && it.activityId == log.activityId })
+        if (log.productionUnitId != null) require(dao.unitsOnce().any { it.id == log.productionUnitId && it.activityId == log.activityId })
+        dao.updateProductionLog(log)
+    }
+    suspend fun deleteProductionLog(log: ProductionLog) = dao.deleteProductionLog(log)
+    val profile = dao.farmProfile()
+    val units = dao.productionUnits()
+    val tasks = dao.tasks()
+    val inventory = dao.inventory()
+    val movements = dao.inventoryMovements()
+    val activities = dao.activities(); val batches = dao.batches(); val records = dao.records()
+    suspend fun saveProfile(profile: FarmProfile) = dao.saveFarmProfile(profile)
+    suspend fun addUnit(unit: ProductionUnit) { require(unit.name.isNotBlank() && unit.size.isFinite() && unit.size >= 0.0); dao.insertProductionUnit(unit) }
+    suspend fun updateUnit(unit: ProductionUnit) { require(unit.name.isNotBlank() && unit.size.isFinite() && unit.size >= 0.0); dao.updateProductionUnit(unit) }
+    suspend fun deleteUnit(unit: ProductionUnit) = dao.deleteProductionUnit(unit)
+    suspend fun addTask(task: FarmTask) {
+        require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
+        if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
+        dao.insertTask(task)
+    }
+    suspend fun updateTask(task: FarmTask) {
+        require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
+        if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
+        dao.updateTask(task)
+    }
+    suspend fun deleteTask(task: FarmTask) = dao.deleteTask(task)
+    suspend fun completeTask(task: FarmTask, completed: Boolean) = db.withTransaction {
+        dao.updateTask(task.copy(completed = completed))
+        if (completed && task.repeatRule != "NONE") {
+            val calendar = Calendar.getInstance().apply { timeInMillis = task.dueDate }
+            when (task.repeatRule) {
+                "DAILY" -> calendar.add(Calendar.DAY_OF_YEAR, 1)
+                "WEEKLY" -> calendar.add(Calendar.DAY_OF_YEAR, 7)
+                "MONTHLY" -> calendar.add(Calendar.MONTH, 1)
+            }
+            val nextDate = calendar.timeInMillis
+            val alreadyExists = dao.tasksOnce().any { it.title == task.title && it.dueDate == nextDate && it.repeatRule == task.repeatRule && it.activityId == task.activityId && it.productionUnitId == task.productionUnitId }
+            if (!alreadyExists) dao.insertTask(task.copy(id = 0, dueDate = nextDate, completed = false))
+        }
+    }
+    suspend fun addInventory(item: InventoryItem): Long = db.withTransaction {
+        require(item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0)
+        val id = dao.insertInventoryItem(item)
+        dao.insertInventoryMovement(InventoryMovement(inventoryItemId = id, movementType = "OPENING", quantity = item.quantity, reason = "Opening balance"))
+        id
+    }
+    suspend fun updateInventory(item: InventoryItem) { require(item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0); dao.updateInventoryItem(item) }
+    suspend fun adjustInventory(item: InventoryItem, delta: Double, reason: String) = db.withTransaction {
+        require(delta.isFinite() && item.quantity.isFinite() && delta != 0.0 && (item.quantity + delta).isFinite() && item.quantity + delta >= 0.0)
+        dao.updateInventoryItem(item.copy(quantity = item.quantity + delta))
+        dao.insertInventoryMovement(InventoryMovement(inventoryItemId = item.id, movementType = if (delta > 0) "STOCK_IN" else "STOCK_OUT", quantity = kotlin.math.abs(delta), reason = reason.trim()))
+    }
+    suspend fun deleteInventory(item: InventoryItem) = dao.deleteInventoryItem(item)
+
+    suspend fun addActivity(name: String, type: ActivityType) = db.withTransaction {
+        val id = dao.insertActivity(FarmActivity(name = name, type = type))
+        dao.insertBatch(Batch(activityId = id, name = defaultBatchName(type), startDate = System.currentTimeMillis())) }
+    /** Used by first-run setup: creates the activity, its first batch and (for stock-keeping types) the starting count. */
+    suspend fun addActivityWithStock(name: String, type: ActivityType, count: Double) = db.withTransaction {
+        val id = dao.insertActivity(FarmActivity(name = name, type = type))
+        val bid = dao.insertBatch(Batch(activityId = id, name = defaultBatchName(type), startDate = System.currentTimeMillis()))
+        val t = templatesFor(type).firstOrNull { it.effect == StockEffect.ADD }
+        if (t != null && count > 0.0 && count.isFinite()) dao.insertRecord(FarmRecord(batchId = bid, kind = t.kind, templateId = t.id, label = t.label,
+            amountPesewas = 0, quantity = count, unit = t.unit, note = "Starting count", date = System.currentTimeMillis()))
+    }
+    suspend fun addBatch(activityId: Long, name: String) { dao.insertBatch(Batch(activityId = activityId, name = name, startDate = System.currentTimeMillis())) }
+    suspend fun saveRecord(r: FarmRecord) { require(r.label.isNotBlank() && r.amountPesewas >= 0 && r.quantity.isFinite() && r.quantity >= 0.0); templateById(r.templateId)?.let { require(it.kind == r.kind) }; if (r.id == 0L) dao.insertRecord(r) else dao.updateRecord(r) }
+    suspend fun setBatchClosed(b: Batch, closed: Boolean) { dao.updateBatch(b.copy(closed = closed)) }
+    suspend fun deleteRecord(r: FarmRecord) = dao.deleteRecord(r)
+    suspend fun deleteActivity(id: Long) = dao.deleteActivity(id)
+
+    /** Restores a backup made by Export. Returns (added, skipped). Skips invalid rows and records already present. */
+    suspend fun fullBackup(): String = createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce())
+
+    suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
+        val root = org.json.JSONObject(text)
+        var added = 0; var skipped = 0
+        require(root.optString("format") == "farmdecor-full-backup" && root.optInt("schemaVersion") == 1) { "Unsupported FarmDecor backup" }
+        root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"))) }
+        val partyMap = mutableMapOf<Long, Long>()
+        val existingParties = dao.partiesOnce().toMutableList()
+        val partyRows = root.optJSONArray("parties") ?: org.json.JSONArray()
+        for (i in 0 until partyRows.length()) {
+            val row = partyRows.getJSONObject(i); val oldId = row.optLong("id")
+            val name = row.optString("name").trim(); val role = row.optString("role")
+            if (name.isBlank() || role !in listOf("BUYER", "SUPPLIER", "BOTH")) { skipped++; continue }
+            val found = existingParties.firstOrNull { it.name.equals(name, true) && it.role == role }
+            val party = found ?: TradingParty(name = name, role = role, phone = row.optString("phone"), location = row.optString("location"), notes = row.optString("notes")).let { it.copy(id = dao.insertParty(it)) }.also { existingParties.add(it); added++ }
+            partyMap[oldId] = party.id
+        }
+        val activityMap = mutableMapOf<Long, Long>()
+        val existingActivities = dao.activitiesOnce().toMutableList()
+        val activityRows = root.optJSONArray("activities") ?: org.json.JSONArray()
+        for (i in 0 until activityRows.length()) {
+            val row = activityRows.getJSONObject(i); val oldId = row.optLong("id")
+            val type = ActivityType.entries.firstOrNull { it.name == row.optString("type") }
+            if (type == null) { skipped++; continue }
+            val name = row.optString("name").trim()
+            if (name.isBlank()) { skipped++; continue }
+            val found = existingActivities.firstOrNull { it.name == name && it.type == type }
+            val id = found?.id ?: dao.insertActivity(FarmActivity(name = name, type = type)).also { existingActivities.add(FarmActivity(id = it, name = name, type = type)) }
+            activityMap[oldId] = id
+        }
+        val batchMap = mutableMapOf<Long, Long>()
+        val existingBatches = dao.batchesOnce().toMutableList()
+        val batchRows = root.optJSONArray("batches") ?: org.json.JSONArray()
+        for (i in 0 until batchRows.length()) {
+            val row = batchRows.getJSONObject(i); val oldId = row.optLong("id"); val activityId = activityMap[row.optLong("activityId")] ?: continue
+            val name = row.optString("name").trim()
+            val startDate = row.optLong("startDate")
+            if (name.isBlank() || startDate <= 0L) { skipped++; continue }
+            val found = existingBatches.firstOrNull { it.activityId == activityId && it.name == name }
+            val id = if (found != null) {
+                dao.updateBatch(found.copy(startDate = startDate, closed = row.optBoolean("closed"))); found.id
+            } else dao.insertBatch(Batch(activityId = activityId, name = name, startDate = startDate, closed = row.optBoolean("closed"))).also { existingBatches.add(Batch(id = it, activityId = activityId, name = name, startDate = row.optLong("startDate"), closed = row.optBoolean("closed"))) }
+            batchMap[oldId] = id
+        }
+        val recordsRows = root.optJSONArray("records") ?: org.json.JSONArray()
+        val haveRecords = dao.recordsOnce().map { "${it.batchId}|${it.date}|${it.kind.name}|${it.templateId}|${it.label}|${it.amountPesewas}|${it.quantity}" }.toMutableSet()
+        for (i in 0 until recordsRows.length()) {
+            val row = recordsRows.getJSONObject(i); val batchId = batchMap[row.optLong("batchId")] ?: continue
+            val kind = RecordKind.entries.firstOrNull { it.name == row.optString("kind") } ?: continue
+            val template = row.optString("templateId").takeIf { it.isNotEmpty() }
+            val label = row.optString("label"); val date = row.optLong("date"); val amount = row.optLong("amountPesewas"); val qty = row.optDouble("quantity")
+            if (label.isBlank() || date <= 0L || amount < 0L || !qty.isFinite() || qty < 0.0 || templateById(template)?.let { it.kind != kind } == true) { skipped++; continue }
+            val key = "$batchId|$date|${kind.name}|$template|$label|$amount|$qty"
+            if (!haveRecords.add(key)) { skipped++; continue }
+            dao.insertRecord(FarmRecord(batchId = batchId, kind = kind, templateId = template, label = label, amountPesewas = amount, quantity = qty, unit = row.optString("unit"), note = row.optString("note"), date = date)); added++
+        }
+        val unitMap = mutableMapOf<Long, Long>()
+        val existingUnits = dao.unitsOnce().toMutableList()
+        val unitRows = root.optJSONArray("units") ?: org.json.JSONArray()
+        for (i in 0 until unitRows.length()) {
+            val row = unitRows.getJSONObject(i); val oldUnitId = row.optLong("id"); val activityId = activityMap[row.optLong("activityId")] ?: continue
+            val name = row.optString("name").trim(); val type = row.optString("unitType").trim(); val size = row.optDouble("size")
+            if (name.isBlank() || type.isBlank() || !size.isFinite() || size < 0.0) { skipped++; continue }
+            val found = existingUnits.firstOrNull { it.activityId == activityId && it.name == name && it.unitType == type }
+            val unit = if (found != null) {
+                found.copy(varietySpeciesBreed = row.optString("varietySpeciesBreed"), size = size, sizeUnit = row.optString("sizeUnit"), locationNote = row.optString("locationNote"), notes = row.optString("notes")).also { dao.updateProductionUnit(it) }
+            } else ProductionUnit(activityId = activityId, name = name, unitType = type, varietySpeciesBreed = row.optString("varietySpeciesBreed"), size = size, sizeUnit = row.optString("sizeUnit"), locationNote = row.optString("locationNote"), notes = row.optString("notes")).let { it.copy(id = dao.insertProductionUnit(it)) }.also { existingUnits.add(it); added++ }
+            unitMap[oldUnitId] = unit.id
+        }
+        val animalMap = mutableMapOf<Long, Long>()
+        val existingAnimals = dao.animalsOnce().toMutableList()
+        val animalRows = root.optJSONArray("animals") ?: org.json.JSONArray()
+        for (i in 0 until animalRows.length()) {
+            val row = animalRows.getJSONObject(i)
+            val oldId = row.optLong("id")
+            val activityId = activityMap[row.optLong("activityId")] ?: continue
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val tag = row.optString("tag").trim()
+            if (tag.isBlank()) { skipped++; continue }
+            val found = existingAnimals.firstOrNull { it.activityId == activityId && it.tag.equals(tag, true) }
+            val animal = if (found != null) {
+                found.copy(productionUnitId = unitId, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).also { dao.updateAnimal(it) }
+            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
+            animalMap[oldId] = animal.id
+        }
+        val existingAnimalEvents = dao.animalEventsOnce().toMutableList()
+        val animalEventRows = root.optJSONArray("animalEvents") ?: org.json.JSONArray()
+        for (i in 0 until animalEventRows.length()) {
+            val row = animalEventRows.getJSONObject(i)
+            val animalId = animalMap[row.optLong("animalId")] ?: continue
+            val eventType = row.optString("eventType").trim()
+            val date = row.optLong("date")
+            val quantity = row.optDouble("quantity")
+            val unit = row.optString("unit")
+            val details = row.optString("details")
+            val notes = row.optString("notes")
+            if (eventType.isBlank() || !quantity.isFinite() || quantity < 0) { skipped++; continue }
+            if (existingAnimalEvents.none { it.animalId == animalId && it.eventType == eventType && it.date == date && it.quantity == quantity && it.unit == unit && it.details == details && it.notes == notes }) {
+                val event = AnimalEvent(animalId = animalId, eventType = eventType, date = date, quantity = quantity, unit = unit, details = details, notes = notes)
+                dao.insertAnimalEvent(event); existingAnimalEvents.add(event); added++
+            } else skipped++
+        }
+
+        val inventoryMap = mutableMapOf<Long, Long>()
+        val existingInventory = dao.inventoryOnce().toMutableList()
+        val inventoryRows = root.optJSONArray("inventory") ?: org.json.JSONArray()
+        for (i in 0 until inventoryRows.length()) {
+            val row = inventoryRows.getJSONObject(i); val oldInventoryId = row.optLong("id"); val name = row.optString("name").trim(); val category = row.optString("category").trim()
+            val importedQuantity = row.optDouble("quantity"); val importedReorder = row.optDouble("reorderLevel")
+            if (name.isBlank() || !importedQuantity.isFinite() || importedQuantity < 0.0 || !importedReorder.isFinite() || importedReorder < 0.0) { skipped++; continue }
+            val found = existingInventory.firstOrNull { it.name == name && it.category == category }
+            val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val item = if (found != null) {
+                found.copy(quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).also { dao.updateInventoryItem(it) }
+            } else InventoryItem(name = name, category = category, quantity = importedQuantity, unit = row.optString("unit"), reorderLevel = importedReorder, activityId = activityId, productionUnitId = unitId, notes = row.optString("notes")).let { it.copy(id = dao.insertInventoryItem(it)) }.also { existingInventory.add(it); added++ }
+            inventoryMap[oldInventoryId] = item.id
+        }
+        val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
+        val existingTasks = dao.tasksOnce().toMutableList()
+        for (i in 0 until taskRows.length()) {
+            val row = taskRows.getJSONObject(i); val title = row.optString("title").trim(); val due = row.optLong("dueDate"); val repeat = row.optString("repeatRule", "NONE")
+            if (title.isBlank() || due <= 0L || repeat !in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY")) { skipped++; continue }
+            val found = existingTasks.firstOrNull { it.title == title && it.dueDate == due }
+            val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"))
+            if (found != null) { dao.updateTask(task); skipped++ } else { dao.insertTask(task); existingTasks.add(task); added++ }
+        }
+        val movementRows = root.optJSONArray("inventoryMovements") ?: org.json.JSONArray()
+        val existingMovements = dao.inventoryMovementsOnce().toMutableList()
+        for (i in 0 until movementRows.length()) {
+            val row = movementRows.getJSONObject(i); val itemId = inventoryMap[row.optLong("inventoryItemId")] ?: continue
+            val date = row.optLong("date"); val type = row.optString("movementType"); val qty = row.optDouble("quantity"); val reason = row.optString("reason")
+            if (type.isBlank() || !qty.isFinite() || qty < 0.0) { skipped++; continue }
+            if (existingMovements.none { it.inventoryItemId == itemId && it.date == date && it.movementType == type && it.quantity == qty && it.reason == reason }) { val movement = InventoryMovement(inventoryItemId = itemId, movementType = type, quantity = qty, date = date, reason = reason); dao.insertInventoryMovement(movement); existingMovements.add(movement); added++ } else skipped++
+        }
+        val productionRows = root.optJSONArray("productionLogs") ?: org.json.JSONArray()
+        val existingProduction = dao.productionLogsOnce().toMutableList()
+        for (i in 0 until productionRows.length()) {
+            val row = productionRows.getJSONObject(i)
+            val activityId = activityMap[row.optLong("activityId")] ?: continue
+            val batchId = if (row.isNull("batchId")) null else batchMap[row.optLong("batchId")]
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val metric = row.optString("metric"); val date = row.optLong("recordedAt"); val qty = row.optDouble("quantity"); val unit = row.optString("unit"); val notes = row.optString("notes")
+            if (metric.isBlank() || !qty.isFinite() || qty < 0 || unit.isBlank()) { skipped++; continue }
+            if (existingProduction.none { it.activityId == activityId && it.batchId == batchId && it.metric == metric && it.recordedAt == date && it.quantity == qty && it.unit == unit && it.notes == notes }) {
+                val log = ProductionLog(activityId = activityId, batchId = batchId, productionUnitId = unitId, metric = metric, quantity = qty, unit = unit, recordedAt = date, notes = notes)
+                dao.insertProductionLog(log); existingProduction.add(log); added++
+            } else skipped++
+        }
+        val financeRows = root.optJSONArray("financeEntries") ?: org.json.JSONArray()
+        val haveFinance = dao.financeEntriesOnce().toMutableList()
+        for (i in 0 until financeRows.length()) {
+            val row = financeRows.getJSONObject(i)
+            val type = row.optString("entryType"); val category = row.optString("category").trim()
+            val amount = row.optLong("amountPesewas"); val paid = row.optLong("paidPesewas"); val quantity = row.optDouble("quantity")
+            val date = row.optLong("date"); val description = row.optString("description")
+            if (date <= 0L || description.isBlank() || type !in listOf("SALE", "PURCHASE", "INCOME", "EXPENSE") || category.isBlank() || amount <= 0 || paid !in 0..amount || !quantity.isFinite() || quantity < 0.0) { skipped++; continue }
+            val partyId = if (row.isNull("partyId")) null else partyMap[row.optLong("partyId")]
+            val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
+            val batchId = if (row.isNull("batchId")) null else batchMap[row.optLong("batchId")]
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val entry = FinanceEntry(entryType = type, category = category, description = description, amountPesewas = amount, paidPesewas = paid, quantity = quantity, unit = row.optString("unit"), date = date, dueDate = if (row.isNull("dueDate")) null else row.optLong("dueDate"), partyId = partyId, activityId = activityId, batchId = batchId, productionUnitId = unitId, paymentMethod = row.optString("paymentMethod", "Cash"), reference = row.optString("reference"), notes = row.optString("notes"), includeInProfitability = row.optBoolean("includeInProfitability", false) && type in listOf("PURCHASE", "EXPENSE") && batchId != null)
+            val duplicate = haveFinance.any { it.entryType == entry.entryType && it.category == entry.category && it.description == entry.description && it.amountPesewas == entry.amountPesewas && it.date == entry.date && it.reference == entry.reference }
+            if (duplicate) skipped++ else { dao.insertFinanceEntry(entry); haveFinance.add(entry); added++ }
+        }
+        val budgetRows = root.optJSONArray("budgets") ?: org.json.JSONArray()
+        val haveBudgets = dao.budgetsOnce().toMutableList()
+        for (i in 0 until budgetRows.length()) {
+            val row = budgetRows.getJSONObject(i); val month = row.optString("month"); val category = row.optString("category"); val amount = row.optLong("budgetPesewas")
+            if (!month.matches(Regex("\\d{4}-\\d{2}")) || month.substringAfter("-").toIntOrNull()?.let { it in 1..12 } != true || category.isBlank() || amount < 0) { skipped++; continue }
+            if (haveBudgets.none { it.month == month && it.category == category }) { val b = FarmBudget(month = month, category = category, budgetPesewas = amount, notes = row.optString("notes")); dao.insertBudget(b); haveBudgets.add(b); added++ } else skipped++
+        }
+        val priceRows = root.optJSONArray("marketPrices") ?: org.json.JSONArray()
+        val havePrices = dao.marketPricesOnce().toMutableList()
+        for (i in 0 until priceRows.length()) {
+            val row = priceRows.getJSONObject(i); val commodity = row.optString("commodity").trim(); val market = row.optString("market").trim(); val source = row.optString("source").trim(); val amount = row.optLong("pricePesewas")
+            if (commodity.isBlank() || market.isBlank() || source.isBlank() || amount <= 0 || row.optString("unit").isBlank() || row.optLong("observedAt") <= 0L) { skipped++; continue }
+            val m = MarketPrice(commodity = commodity, pricePesewas = amount, unit = row.optString("unit"), market = market, source = source, observedAt = row.optLong("observedAt"), notes = row.optString("notes"))
+            if (havePrices.none { it.commodity == m.commodity && it.market == m.market && it.observedAt == m.observedAt && it.pricePesewas == m.pricePesewas }) { dao.insertMarketPrice(m); havePrices.add(m); added++ } else skipped++
+        }
+        added to skipped
+    }
+
+    suspend fun importCsv(text: String): Pair<Int, Int> = db.withTransaction {
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val (rows, bad) = parseBackup(text)
+        val acts = dao.activitiesOnce().toMutableList(); val bs = dao.batchesOnce().toMutableList()
+        fun key(b: Long, day: String, k: RecordKind, t: String?, l: String, a: Long, q: Double) = "$b|$day|${k.name}|$t|$l|$a|$q"
+        val have = dao.recordsOnce().map { key(it.batchId, df.format(Date(it.date)), it.kind, it.templateId, it.label, it.amountPesewas, it.quantity) }.toMutableSet()
+        var added = 0; var skipped = bad
+        for (row in rows) {
+            val a = acts.find { it.name == row.activity && it.type == row.type } ?: FarmActivity(name = row.activity, type = row.type).let { it.copy(id = dao.insertActivity(it)) }.also { acts.add(it) }
+            val b = bs.find { it.activityId == a.id && it.name == row.batch } ?: Batch(activityId = a.id, name = row.batch, startDate = row.date, closed = row.closed).let { it.copy(id = dao.insertBatch(it)) }.also { bs.add(it) }
+            val kind = row.kind ?: continue
+            if (!have.add(key(b.id, df.format(Date(row.date)), kind, row.templateId, row.label, row.amountPesewas, row.quantity))) { skipped++; continue }
+            dao.insertRecord(FarmRecord(batchId = b.id, kind = kind, templateId = row.templateId, label = row.label, amountPesewas = row.amountPesewas, quantity = row.quantity, unit = row.unit, note = row.note, date = row.date)); added++
+        }
+        added to skipped }
+}
+
+class FarmViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = FarmRepository(FarmDb.get(app))
+    private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.state() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val productionLogs = repo.productionLogs.state()
+    val parties = repo.parties.state()
+    val financeEntries = repo.financeEntries.state()
+    val budgets = repo.budgets.state()
+    val marketPrices = repo.marketPrices.state()
+    val animals = repo.animals.state()
+    val animalEvents = repo.animalEvents.state()
+    val profile = repo.profile.stateOne()
+    val units = repo.units.state()
+    val tasks = repo.tasks.state()
+    val inventory = repo.inventory.state()
+    val inventoryMovements = repo.movements.state()
+    /** null = still loading, so existing users never see the first-run setup by mistake. */
+    val hasActivities = repo.activities.map<List<FarmActivity>, Boolean?> { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val activities = repo.activities.state(); val batches = repo.batches.state(); val records = repo.records.state()
+    private fun <T> kotlinx.coroutines.flow.Flow<T>.stateOne() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun saveParty(party: TradingParty) = viewModelScope.launch { repo.saveParty(party) }
+    fun deleteParty(party: TradingParty) = viewModelScope.launch { repo.deleteParty(party) }
+    fun saveFinanceEntry(entry: FinanceEntry) = viewModelScope.launch { repo.saveFinanceEntry(entry) }
+    fun deleteFinanceEntry(entry: FinanceEntry) = viewModelScope.launch { repo.deleteFinanceEntry(entry) }
+    fun saveBudget(budget: FarmBudget) = viewModelScope.launch { repo.saveBudget(budget) }
+    fun deleteBudget(budget: FarmBudget) = viewModelScope.launch { repo.deleteBudget(budget) }
+    fun addMarketPrice(price: MarketPrice) = viewModelScope.launch { repo.addMarketPrice(price) }
+    fun deleteMarketPrice(price: MarketPrice) = viewModelScope.launch { repo.deleteMarketPrice(price) }
+    fun addAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.addAnimal(animal) }
+    fun updateAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.updateAnimal(animal) }
+    fun deleteAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.deleteAnimal(animal) }
+    fun addAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.addAnimalEvent(event) }
+    fun deleteAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.deleteAnimalEvent(event) }
+    fun addProductionLog(log: ProductionLog) = viewModelScope.launch { repo.addProductionLog(log) }
+    fun updateProductionLog(log: ProductionLog) = viewModelScope.launch { repo.updateProductionLog(log) }
+    fun deleteProductionLog(log: ProductionLog) = viewModelScope.launch { repo.deleteProductionLog(log) }
+    fun saveProfile(p: FarmProfile) = viewModelScope.launch { repo.saveProfile(p) }
+    fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
+    fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
+    fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
+    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t) }
+    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t) }
+    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t) }
+    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed) }
+    fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
+    fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
+    fun adjustInventory(i: InventoryItem, delta: Double, reason: String) = viewModelScope.launch { repo.adjustInventory(i, delta, reason) }
+    fun deleteInventory(i: InventoryItem) = viewModelScope.launch { repo.deleteInventory(i) }
+    fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
+    fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
+    fun addBatch(activityId: Long, name: String) = viewModelScope.launch { repo.addBatch(activityId, name) }
+    fun saveRecord(r: FarmRecord) = viewModelScope.launch { repo.saveRecord(r) }
+    fun setBatchClosed(b: Batch, c: Boolean) = viewModelScope.launch { repo.setBatchClosed(b, c) }
+    fun deleteRecord(r: FarmRecord) = viewModelScope.launch { repo.deleteRecord(r) }
+    fun deleteActivity(id: Long) = viewModelScope.launch { repo.deleteActivity(id) }
+    fun exportFullBackup(onDone: (String) -> Unit) = viewModelScope.launch { onDone(repo.fullBackup()) }
+    fun importCsv(text: String, onDone: (Int, Int) -> Unit, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { if (isFullBackup(text)) repo.importFullBackup(text) else repo.importCsv(text) }
+            .onSuccess { (added, skipped) -> onDone(added, skipped) }
+            .onFailure { error -> onError(error.message ?: "The selected backup could not be restored.") }
+    }
+}

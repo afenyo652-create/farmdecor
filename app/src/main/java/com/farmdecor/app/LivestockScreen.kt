@@ -1,0 +1,145 @@
+package com.farmdecor.app
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val ANIMAL_EVENT_TYPES = listOf("Weight", "Feeding", "Vaccination", "Treatment", "Breeding", "Pregnancy check", "Confirmed pregnancy", "Birth", "Sale", "Death", "Other")
+private fun parseOptionalDate(value: String): Long? = if (value.isBlank()) null else parseIsoDateAtNoon(value)
+
+@Composable
+fun LivestockRegistry(vm: FarmViewModel) {
+    val activities by vm.activities.collectAsStateWithLifecycle()
+    val units by vm.units.collectAsStateWithLifecycle()
+    val animals by vm.animals.collectAsStateWithLifecycle()
+    val events by vm.animalEvents.collectAsStateWithLifecycle()
+    val livestockActivities = activities.filter { it.type == ActivityType.LIVESTOCK }
+    var selectedActivityId by remember(livestockActivities) { mutableLongStateOf(livestockActivities.firstOrNull()?.id ?: 0L) }
+    val selectedActivity = livestockActivities.firstOrNull { it.id == selectedActivityId }
+    val selectedAnimals = animals.filter { it.activityId == selectedActivityId }
+    var activityMenu by remember { mutableStateOf(false) }
+    var editingAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
+    var showAnimalForm by remember { mutableStateOf(false) }
+    var eventAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
+    val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Individual livestock records", style = MaterialTheme.typography.titleLarge)
+        Text("Give each animal a unique tag and keep its own identity, location and dated history. This is separate from batch-level production totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (livestockActivities.isEmpty()) {
+            Card(Modifier.fillMaxWidth()) { Text("Add a Livestock enterprise in My Farm before registering individual animals.", Modifier.padding(14.dp)) }
+            return@Column
+        }
+        Box {
+            OutlinedButton(onClick = { activityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedActivity?.name ?: "Choose livestock enterprise") }
+            DropdownMenu(activityMenu, { activityMenu = false }) {
+                livestockActivities.forEach { activity -> DropdownMenuItem(text = { Text(activity.name) }, onClick = { selectedActivityId = activity.id; activityMenu = false }) }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Animals · ${selectedAnimals.size}", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = { editingAnimal = null; showAnimalForm = true }) { Text("+ Add animal") }
+        }
+        if (selectedAnimals.isEmpty()) Text("No animals registered in this enterprise yet.", style = MaterialTheme.typography.bodySmall)
+        selectedAnimals.forEach { animal ->
+            val unitName = units.firstOrNull { it.id == animal.productionUnitId }?.name
+            val animalEvents = events.filter { it.animalId == animal.id }.sortedByDescending { it.date }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleMedium)
+                    Text(listOfNotNull(animal.species.takeIf { it.isNotBlank() }, animal.sex, animal.status, unitName).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    animal.birthDate?.let { Text("Birth date: ${dateFormat.format(Date(it))}", style = MaterialTheme.typography.bodySmall) }
+                    if (animal.notes.isNotBlank()) Text(animal.notes, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { editingAnimal = animal; showAnimalForm = true }) { Text("Edit") }
+                        TextButton(onClick = { eventAnimal = animal }) { Text("Add event") }
+                        TextButton(onClick = { vm.deleteAnimal(animal) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                    if (animalEvents.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text("Recent history", style = MaterialTheme.typography.labelLarge)
+                        animalEvents.take(5).forEach { event ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${event.eventType} · ${dateFormat.format(Date(event.date))}", style = MaterialTheme.typography.bodyMedium)
+                                    val measure = if (event.quantity > 0.0) " · ${fmt(event.quantity)} ${event.unit}" else ""
+                                    Text(event.details + measure + if (event.notes.isNotBlank()) " · ${event.notes}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                TextButton(onClick = { vm.deleteAnimalEvent(event) }) { Text("Remove") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAnimalForm) {
+        val existing = editingAnimal
+        var tag by remember(existing) { mutableStateOf(existing?.tag.orEmpty()) }
+        var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
+        var species by remember(existing) { mutableStateOf(existing?.species.orEmpty()) }
+        var sex by remember(existing) { mutableStateOf(existing?.sex ?: "Unknown") }
+        var status by remember(existing) { mutableStateOf(existing?.status ?: "Active") }
+        var birthDate by remember(existing) { mutableStateOf(existing?.birthDate?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)) }.orEmpty()) }
+        var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
+        var unitId by remember(existing, units) { mutableStateOf(existing?.productionUnitId) }
+        var unitMenu by remember { mutableStateOf(false) }
+        val enterpriseUnits = units.filter { it.activityId == selectedActivityId }
+        val duplicateTag = animals.any { it.activityId == selectedActivityId && it.tag.equals(tag.trim(), true) && it.id != existing?.id }
+        AlertDialog(onDismissRequest = { showAnimalForm = false }, title = { Text(if (existing == null) "Register animal" else "Edit animal") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedTextField(tag, { tag = it }, label = { Text("Unique animal tag / ID") }, singleLine = true, isError = duplicateTag)
+                if (duplicateTag) Text("This tag is already used in this livestock enterprise.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
+                OutlinedTextField(species, { species = it }, label = { Text("Species / breed") }, singleLine = true)
+                OutlinedTextField(sex, { sex = it }, label = { Text("Sex") }, singleLine = true)
+                OutlinedTextField(status, { status = it }, label = { Text("Status (e.g. Active, Sold, Deceased)") }, singleLine = true)
+                OutlinedTextField(birthDate, { birthDate = it }, label = { Text("Birth date (YYYY-MM-DD, optional)") }, singleLine = true)
+                Box { OutlinedButton(onClick = { unitMenu = true }) { Text(enterpriseUnits.firstOrNull { it.id == unitId }?.name ?: "No production unit") }; DropdownMenu(unitMenu, { unitMenu = false }) {
+                    DropdownMenuItem(text = { Text("No production unit") }, onClick = { unitId = null; unitMenu = false })
+                    enterpriseUnits.forEach { u -> DropdownMenuItem(text = { Text(u.name) }, onClick = { unitId = u.id; unitMenu = false }) }
+                } }
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2)
+            }
+        }, confirmButton = { TextButton(enabled = tag.isNotBlank() && !duplicateTag && (birthDate.isBlank() || parseOptionalDate(birthDate) != null), onClick = {
+            val animal = LivestockAnimal(id = existing?.id ?: 0, activityId = selectedActivityId, productionUnitId = unitId, tag = tag.trim(), name = name.trim(), species = species.trim(), sex = sex.trim().ifBlank { "Unknown" }, birthDate = parseOptionalDate(birthDate), acquiredDate = existing?.acquiredDate ?: System.currentTimeMillis(), status = status.trim().ifBlank { "Active" }, notes = notes.trim())
+            if (existing == null) vm.addAnimal(animal) else vm.updateAnimal(animal)
+            showAnimalForm = false
+        }) { Text("Save") } }, dismissButton = { TextButton(onClick = { showAnimalForm = false }) { Text("Cancel") } })
+    }
+
+    eventAnimal?.let { animal ->
+        var type by remember(animal) { mutableStateOf(ANIMAL_EVENT_TYPES.first()) }
+        var typeMenu by remember { mutableStateOf(false) }
+        var eventDate by remember(animal) { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
+        var quantity by remember(animal) { mutableStateOf("") }
+        var unit by remember(animal) { mutableStateOf("") }
+        var details by remember(animal) { mutableStateOf("") }
+        var notes by remember(animal) { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { eventAnimal = null }, title = { Text("Add history · ${animal.tag}") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box { OutlinedButton(onClick = { typeMenu = true }) { Text(type) }; DropdownMenu(typeMenu, { typeMenu = false }) { ANIMAL_EVENT_TYPES.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { type = value; typeMenu = false }) } } }
+                OutlinedTextField(eventDate, { eventDate = it }, label = { Text("Event date (YYYY-MM-DD)") }, singleLine = true, isError = parseOptionalDate(eventDate) == null)
+                OutlinedTextField(quantity, { quantity = it }, label = { Text("Measurement (optional)") }, singleLine = true)
+                OutlinedTextField(unit, { unit = it }, label = { Text("Unit (e.g. kg, litres, doses)") }, singleLine = true)
+                OutlinedTextField(details, { details = it }, label = { Text("Details") }, minLines = 2)
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2)
+            }
+        }, confirmButton = { TextButton(enabled = parseOptionalDate(eventDate) != null && (quantity.isBlank() || (quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true)), onClick = {
+            vm.addAnimalEvent(AnimalEvent(animalId = animal.id, eventType = type, date = parseOptionalDate(eventDate) ?: System.currentTimeMillis(), quantity = quantity.toDoubleOrNull() ?: 0.0, unit = unit.trim(), details = details.trim(), notes = notes.trim()))
+            if (type == "Death") vm.updateAnimal(animal.copy(status = "Deceased"))
+            if (type == "Sale") vm.updateAnimal(animal.copy(status = "Sold"))
+            eventAnimal = null
+        }) { Text("Save event") } }, dismissButton = { TextButton(onClick = { eventAnimal = null }) { Text("Cancel") } })
+    }
+}
