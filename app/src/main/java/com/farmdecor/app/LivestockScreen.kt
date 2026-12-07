@@ -24,6 +24,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
     val activities by vm.activities.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
     val animals by vm.animals.collectAsStateWithLifecycle()
+    val archivedAnimals by vm.archivedAnimals.collectAsStateWithLifecycle()
     val events by vm.animalEvents.collectAsStateWithLifecycle()
     val livestockActivities = activities.filter { it.type == ActivityType.LIVESTOCK }
     var selectedActivityId by remember(livestockActivities) { mutableLongStateOf(livestockActivities.firstOrNull()?.id ?: 0L) }
@@ -65,7 +66,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { editingAnimal = animal; showAnimalForm = true }) { Text("Edit") }
                         TextButton(onClick = { eventAnimal = animal }) { Text("Add event") }
-                        TextButton(onClick = { vm.deleteAnimal(animal) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { vm.archiveAnimal(animal) }) { Text("Archive") }
                     }
                     if (animalEvents.isNotEmpty()) {
                         HorizontalDivider()
@@ -80,6 +81,22 @@ fun LivestockRegistry(vm: FarmViewModel) {
                                 TextButton(onClick = { vm.deleteAnimalEvent(event) }) { Text("Remove") }
                             }
                         }
+                    }
+                }
+            }
+        }
+        val selectedArchivedAnimals = archivedAnimals.filter { it.activityId == selectedActivityId }
+        if (selectedArchivedAnimals.isNotEmpty()) {
+            Text("Archived animals · ${selectedArchivedAnimals.size}", style = MaterialTheme.typography.titleMedium)
+            Text("Archived records are hidden from the active register. Their event history remains saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            selectedArchivedAnimals.forEach { animal ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleSmall)
+                            Text("${animal.species} · ${animal.status}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { vm.restoreAnimal(animal) }) { Text("Restore") }
                     }
                 }
             }
