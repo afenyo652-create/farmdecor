@@ -113,6 +113,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var showAddToFarm by remember { mutableStateOf(false) }
     var selectedActivityId by remember { mutableStateOf<Long?>(null) }
     var newActivityType by remember { mutableStateOf(ActivityType.CROPS) }
+    var hasChosenFarmTarget by remember { mutableStateOf(false) }
+    var isSavingPlant by remember { mutableStateOf(false) }
     var farmSaveMessage by remember { mutableStateOf<String?>(null) }
     var isLoadingGuide by remember { mutableStateOf<String?>(null) }
     var guideError by remember { mutableStateOf<String?>(null) }
@@ -452,7 +454,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             ?: identification?.identification?.scientificName
         if (!plantName.isNullOrBlank()) {
             AlertDialog(
-                onDismissRequest = { showAddToFarm = false },
+                onDismissRequest = { if (!isSavingPlant) showAddToFarm = false },
                 title = { Text("Add $plantName to My Farm") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,7 +463,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(
                                     selected = selectedActivityId == activity.id,
-                                    onClick = { selectedActivityId = activity.id }
+                                    onClick = { selectedActivityId = activity.id; hasChosenFarmTarget = true }
                                 )
                                 Text("${activity.name} · ${activity.type.label}")
                             }
@@ -471,6 +473,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.CROPS, onClick = {
                                 selectedActivityId = null
                                 newActivityType = ActivityType.CROPS
+                                hasChosenFarmTarget = true
                             })
                             Text("Create a new Crops activity")
                         }
@@ -478,29 +481,38 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.GARDEN, onClick = {
                                 selectedActivityId = null
                                 newActivityType = ActivityType.GARDEN
+                                hasChosenFarmTarget = true
                             })
                             Text("Create a new Garden activity")
                         }
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        vm.addIdentifiedPlantToFarm(
-                            plantName = plantName,
-                            existingActivityId = selectedActivityId,
-                            newActivityType = newActivityType,
-                            onDone = {
-                                farmSaveMessage = "$plantName was added to My Farm."
-                                showAddToFarm = false
-                            },
-                            onError = { error ->
-                                farmSaveMessage = error
-                                showAddToFarm = false
-                            }
-                        )
-                    }) { Text("Confirm and add") }
+                    TextButton(
+                        enabled = hasChosenFarmTarget && !isSavingPlant,
+                        onClick = {
+                            if (!hasChosenFarmTarget || isSavingPlant) return@TextButton
+                            isSavingPlant = true
+                            vm.addIdentifiedPlantToFarm(
+                                plantName = plantName,
+                                existingActivityId = selectedActivityId,
+                                newActivityType = newActivityType,
+                                onDone = {
+                                    isSavingPlant = false
+                                    farmSaveMessage = "$plantName was added to My Farm."
+                                    showAddToFarm = false
+                                },
+                                onError = { error ->
+                                    isSavingPlant = false
+                                    farmSaveMessage = error
+                                }
+                            )
+                        }
+                    ) { Text(if (isSavingPlant) "Adding…" else "Confirm and add") }
                 },
-                dismissButton = { TextButton(onClick = { showAddToFarm = false }) { Text("Cancel") } }
+                dismissButton = {
+                    TextButton(onClick = { showAddToFarm = false }, enabled = !isSavingPlant) { Text("Cancel") }
+                }
             )
         }
     }
