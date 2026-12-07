@@ -5,6 +5,11 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,7 +60,7 @@ data class IdentifyResponseDto(
     @SerialName("farm_decor_plant") val farmDecorPlant: FarmDecorPlantDto? = null,
     val guides: List<GuideSummaryDto> = emptyList(),
     val message: String? = null,
-    val error: String? = null
+    val error: JsonElement? = null
 )
 
 @Serializable
