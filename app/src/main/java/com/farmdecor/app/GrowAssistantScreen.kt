@@ -303,8 +303,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     val photos = selectedPhotos.toList()
                                     val imageBytes = withContext(Dispatchers.IO) {
                                         photos.map { photo ->
-                                            context.contentResolver.openInputStream(photo)?.use { it.readBytes() }
-                                                ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
+                                            context.contentResolver.openInputStream(photo)?.use { input ->
+                                                readBoundedGrowPhoto(input)
+                                            } ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
                                         }
                                     }
                                     val response = GrowAssistantApi().identify(imageBytes)
@@ -734,6 +735,10 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
         if (!compressed) {
             outputFile.delete()
             throw IllegalStateException("Photo compression failed")
+        }
+        if (outputFile.length() > MAX_GROW_IMAGE_BYTES) {
+            outputFile.delete()
+            throw IllegalArgumentException("The prepared photo is too large to upload. Please choose a simpler or smaller photo.")
         }
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
     } finally {
