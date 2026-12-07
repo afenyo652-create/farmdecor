@@ -131,19 +131,25 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             val photoCache = File(context.cacheDir, "grow-assistant")
             photoCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
         }
-        guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
-            GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
-        })
         val syncPrefs = context.getSharedPreferences("grow_assistant_sync", Context.MODE_PRIVATE)
+        if (!syncPrefs.getBoolean("guides_synced_successfully", false)) {
+            guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
+                GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
+            })
+        }
         val now = System.currentTimeMillis()
         val lastAttempt = syncPrefs.getLong("guides_last_attempt", 0L)
         if (now - lastAttempt > 15L * 60 * 1000) {
             syncPrefs.edit().putLong("guides_last_attempt", now).apply()
             try {
                 val response = GrowAssistantApi().searchGuides()
-                if (response.success) {
+                if (response.success && response.guides.isNotEmpty()) {
                     cacheGuideSummaries(guideDao, response.guides)
+                    guideDao.removeUnbookmarkedFallbackGuides()
+                    syncPrefs.edit().putBoolean("guides_synced_successfully", true).apply()
                     guideSyncMessage = null
+                } else if (response.success) {
+                    guideSyncMessage = "No published online guides are available yet. Your offline starter guides remain available."
                 } else {
                     guideSyncMessage = "The online guide library is unavailable. Your offline guides are still available."
                 }
