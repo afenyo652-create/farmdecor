@@ -39,7 +39,15 @@ class FarmRepository(private val db: FarmDb) {
         val current = dao.animalOnce(animal.id) ?: throw IllegalArgumentException("Animal record no longer exists")
         if (current.isArchived) dao.updateAnimal(current.copy(isArchived = false))
     }
-    suspend fun addAnimalEvent(event: AnimalEvent) { require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0); dao.insertAnimalEvent(event) }
+    suspend fun addAnimalEvent(event: AnimalEvent) = db.withTransaction {
+        require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0)
+        val animal = dao.animalOnce(event.animalId) ?: throw IllegalArgumentException("Animal record no longer exists")
+        dao.insertAnimalEvent(event)
+        when (event.eventType) {
+            "Death" -> dao.updateAnimal(animal.copy(status = "Deceased"))
+            "Sale" -> dao.updateAnimal(animal.copy(status = "Sold"))
+        }
+    }
     suspend fun deleteAnimalEvent(event: AnimalEvent) = dao.deleteAnimalEvent(event)
     suspend fun saveParty(party: TradingParty) { require(party.name.isNotBlank() && party.role in listOf("BUYER", "SUPPLIER", "BOTH")); if (party.id == 0L) dao.insertParty(party) else dao.updateParty(party) }
     suspend fun deleteParty(party: TradingParty) = dao.deleteParty(party)
