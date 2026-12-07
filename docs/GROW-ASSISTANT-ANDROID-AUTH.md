@@ -5,7 +5,7 @@ Plant identification requests authenticate with Farm Decor's API using anonymous
 ## Client behaviour
 
 - A random UUID v4 is generated once per app installation. It is not derived from a hardware, advertising or account identifier.
-- The UUID is stored locally and sent to `POST /api/v1/auth/install` only when the app needs its first token pair or has no valid refresh token.
+- The UUID is encrypted with an AES-GCM key held by Android Keystore and sent to `POST /api/v1/auth/install` only when the app needs its first token pair or has no valid refresh token.
 - Access and refresh tokens are stored as an AES-GCM encrypted payload. The AES key is generated and retained by Android Keystore; token values are never written as plaintext preferences.
 - Access tokens are refreshed five minutes before expiry. The refresh endpoint rotates both tokens.
 - If refresh returns HTTP 401, the app clears the token pair and registers the same installation ID again.
@@ -26,4 +26,4 @@ The base API URL remains configured through `GROW_ASSISTANT_BASE_URL` and must u
 
 This is anonymous installation authentication and abuse reduction, not proof that a request comes from an untampered device. The backend must still enforce per-installation and source-IP rate limits, a global provider daily cap, request validation and monitoring. Keep plant identification disabled until the backend migration is applied and the protected identification route is implemented and tested end-to-end.
 
-If app data is restored to a different device without its original Keystore key, the encrypted token payload cannot be decrypted. The client discards that payload and obtains a new token pair using the saved installation ID; if the installation ID is also absent, a new random ID is generated.
+If app data is restored to a different device without its original Keystore key, neither the encrypted installation ID nor the encrypted token payload can be decrypted. The client discards both and creates a new random installation ID before registering again.
