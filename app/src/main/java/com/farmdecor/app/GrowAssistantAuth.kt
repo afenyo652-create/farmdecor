@@ -49,11 +49,7 @@ internal class GrowAssistantAuth(
     }
 
     private fun registerInstallation(): StoredTokens {
-        val installationId = preferences.getString(INSTALLATION_ID_KEY, null) ?: UUID.randomUUID().toString().also {
-            check(preferences.edit().putString(INSTALLATION_ID_KEY, it).commit()) {
-                "Farm Decor could not save this app installation."
-            }
-        }
+        val installationId = readInstallationId()
         return requestTokens("auth/install", JSONObject().put("installation_id", installationId))
             ?: throw GrowAssistantApiException("Farm Decor could not register this app installation.")
     }
@@ -111,6 +107,40 @@ internal class GrowAssistantAuth(
         } catch (_: Exception) {
             "Farm Decor could not authenticate this request. Please try again."
         }
+    }
+
+    private fun readInstallationId(): String {
+        val encrypted = preferences.getString(ENCRYPTED_INSTALLATION_ID_KEY, null)
+        if (!encrypted.isNullOrBlank()) {
+            runCatching { decryptString(encrypted) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+            // A Keystore key is device-bound. If app data was restored without that key,
+            // discard the old installation identity and create a fresh anonymous one.
+            preferences.edit().remove(ENCRYPTED_INSTALLATION_ID_KEY).commit()
+            clearTokens()
+        }
+        val id = UUID.randomUUID().toString()
+        val encryptedId = encryptString(id)
+        check(preferences.edit().putString(ENCRYPTED_INSTALLATION_ID_KEY, encryptedId).commit()) {
+            "Farm Decor could not securely save this app installation."
+        }
+        return id
+    }
+
+    private fun encryptString(value: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val packed = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun decryptString(encoded: String): String {
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        require(packed.size > GCM_IV_BYTES)
+        val iv = packed.copyOfRange(0, GCM_IV_BYTES)
+        val encrypted = packed.copyOfRange(GCM_IV_BYTES, packed.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }
 
     private fun readTokens(): StoredTokens? {
@@ -183,7 +213,7 @@ internal class GrowAssistantAuth(
 
     private companion object {
         const val PREFERENCES = "grow_assistant_auth"
-        const val INSTALLATION_ID_KEY = "installation_id"
+        const val ENCRYPTED_INSTALLATION_ID_KEY = "encrypted_installation_id"
         const val ENCRYPTED_TOKENS_KEY = "encrypted_tokens"
         const val KEY_ALIAS = "farm_decor_grow_auth_v1"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
