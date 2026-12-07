@@ -137,18 +137,27 @@ class GrowAssistantApi(
     }
 
     suspend fun fetchGuideCategories(): GuideCategoriesResponseDto = withContext(Dispatchers.IO) {
-        executeJson(Request.Builder().url(endpoint("guides/categories")).header("Accept", "application/json").get().build())
+        executeJson(
+            Request.Builder().url(endpoint("guides/categories")).header("Accept", "application/json").get().build(),
+            client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        )
     }
 
     suspend fun searchGuides(query: String = ""): GuideSearchResponseDto = withContext(Dispatchers.IO) {
         val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
-        executeJson(Request.Builder().url(endpoint("guides/search") + if (query.isBlank()) "" else "?q=$encoded")
-            .header("Accept", "application/json").get().build())
+        executeJson(
+            Request.Builder().url(endpoint("guides/search") + if (query.isBlank()) "" else "?q=$encoded")
+                .header("Accept", "application/json").get().build(),
+            client.newBuilder().callTimeout(12, TimeUnit.SECONDS).build()
+        )
     }
 
     suspend fun fetchGuide(guideId: Long): GuideDetailResponseDto = withContext(Dispatchers.IO) {
         require(guideId > 0) { "Guide ID must be positive." }
-        executeJson(Request.Builder().url(endpoint("guides/$guideId")).header("Accept", "application/json").get().build())
+        executeJson(
+            Request.Builder().url(endpoint("guides/$guideId")).header("Accept", "application/json").get().build(),
+            client.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+        )
     }
 
     private fun endpoint(path: String): String {
@@ -157,8 +166,8 @@ class GrowAssistantApi(
         return normalized.trimEnd('/') + "/" + path.trimStart('/')
     }
 
-    private inline fun <reified T> executeJson(request: Request): T {
-        client.newCall(request).execute().use { response ->
+    private inline fun <reified T> executeJson(request: Request, httpClient: OkHttpClient = client): T {
+        httpClient.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { json.decodeFromString<ApiErrorDto>(body) }.getOrNull()
