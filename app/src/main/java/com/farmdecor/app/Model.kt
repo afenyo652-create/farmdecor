@@ -264,6 +264,7 @@ data class MarketPrice(
     @Query("SELECT * FROM InventoryMovement WHERE inventoryItemId = :itemId ORDER BY date DESC") fun inventoryMovements(itemId: Long): Flow<List<InventoryMovement>>
     @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
     @Query("SELECT * FROM FarmTask") suspend fun tasksOnce(): List<FarmTask>
+    @Query("SELECT * FROM FarmTask WHERE id = :taskId LIMIT 1") suspend fun taskOnce(taskId: Long): FarmTask?
     @Query("SELECT * FROM InventoryItem") suspend fun inventoryOnce(): List<InventoryItem>
     @Query("SELECT * FROM InventoryItem WHERE id = :itemId LIMIT 1") suspend fun inventoryItemOnce(itemId: Long): InventoryItem?
     @Query("SELECT * FROM ProductionUnit") suspend fun unitsOnce(): List<ProductionUnit>
