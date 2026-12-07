@@ -273,7 +273,7 @@ class FarmRepository(private val db: FarmDb) {
             // Preserve the local animal profile when its tag already exists.
             val animal = if (found != null) {
                 skipped++; found
-            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
+            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes"), isArchived = row.optBoolean("isArchived", false)).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
             animalMap[oldId] = animal.id
         }
         val existingAnimalEvents = dao.animalEventsOnce().toMutableList()
