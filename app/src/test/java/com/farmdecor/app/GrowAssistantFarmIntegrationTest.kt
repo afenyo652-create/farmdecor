@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -61,9 +61,13 @@ class GrowAssistantFarmIntegrationTest {
             repo.addIdentifiedPlantToFarm("Pepper", null, ActivityType.GARDEN)
             val activityId = db.dao().activitiesOnce().single().id
 
-            assertThrows(IllegalArgumentException::class.java) {
-                runBlocking { repo.addIdentifiedPlantToFarm("pepper", activityId, ActivityType.GARDEN) }
+            var rejected = false
+            try {
+                repo.addIdentifiedPlantToFarm("pepper", activityId, ActivityType.GARDEN)
+            } catch (_: IllegalArgumentException) {
+                rejected = true
             }
+            assertTrue(rejected)
             assertEquals(1, db.dao().unitsOnce().size)
         } finally {
             db.close()
