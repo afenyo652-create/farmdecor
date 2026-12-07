@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="database" path="growassistant.db"/>
+        <exclude domain="database" path="growassistant.db-wal"/>
+        <exclude domain="database" path="growassistant.db-shm"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="growassistant.db"/>
+        <exclude domain="database" path="growassistant.db-wal"/>
+        <exclude domain="database" path="growassistant.db-shm"/>
     </device-transfer>
 </data-extraction-rules>
