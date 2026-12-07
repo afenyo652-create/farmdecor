@@ -137,7 +137,8 @@ data class LivestockAnimal(
     val birthDate: Long? = null,
     val acquiredDate: Long = System.currentTimeMillis(),
     val status: String = "Active",
-    val notes: String = ""
+    val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val isArchived: Boolean = false
 )
 
 @Entity(
@@ -228,9 +229,11 @@ data class MarketPrice(
 )
 
 @Dao interface FarmDao {
-    @Query("SELECT * FROM LivestockAnimal ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
+    @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 0 ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
+    @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 1 ORDER BY tag COLLATE NOCASE") fun archivedAnimals(): Flow<List<LivestockAnimal>>
     @Query("SELECT * FROM AnimalEvent ORDER BY date DESC") fun animalEvents(): Flow<List<AnimalEvent>>
     @Query("SELECT * FROM LivestockAnimal") suspend fun animalsOnce(): List<LivestockAnimal>
+    @Query("SELECT * FROM LivestockAnimal WHERE id = :animalId LIMIT 1") suspend fun animalOnce(animalId: Long): LivestockAnimal?
     @Query("SELECT * FROM AnimalEvent") suspend fun animalEventsOnce(): List<AnimalEvent>
     @Insert suspend fun insertAnimal(animal: LivestockAnimal): Long
     @Update suspend fun updateAnimal(animal: LivestockAnimal)
@@ -261,6 +264,7 @@ data class MarketPrice(
     @Query("SELECT * FROM InventoryMovement WHERE inventoryItemId = :itemId ORDER BY date DESC") fun inventoryMovements(itemId: Long): Flow<List<InventoryMovement>>
     @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
     @Query("SELECT * FROM FarmTask") suspend fun tasksOnce(): List<FarmTask>
+    @Query("SELECT * FROM FarmTask WHERE id = :taskId LIMIT 1") suspend fun taskOnce(taskId: Long): FarmTask?
     @Query("SELECT * FROM InventoryItem") suspend fun inventoryOnce(): List<InventoryItem>
     @Query("SELECT * FROM InventoryItem WHERE id = :itemId LIMIT 1") suspend fun inventoryItemOnce(itemId: Long): InventoryItem?
     @Query("SELECT * FROM ProductionUnit") suspend fun unitsOnce(): List<ProductionUnit>
@@ -303,13 +307,13 @@ data class MarketPrice(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 12, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 13, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { inst = it } }
     }
 }
 
@@ -427,4 +431,12 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
 /** v11 -> v12: stock movements can say which activity the stock was used for. */
 val MIGRATION_11_12 = object : Migration(11, 12) {
     override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE InventoryMovement ADD COLUMN activityId INTEGER") }
+}
+
+
+/** v12 -> v13 archives individual livestock records without deleting their dated event history. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE LivestockAnimal ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+    }
 }

@@ -19,6 +19,7 @@ class FarmRepository(private val db: FarmDb) {
     val budgets = dao.budgets()
     val marketPrices = dao.marketPrices()
     val animals = dao.animals()
+    val archivedAnimals = dao.archivedAnimals()
     val animalEvents = dao.animalEvents()
     suspend fun addAnimal(animal: LivestockAnimal) = db.withTransaction {
         require(animal.tag.isNotBlank() && dao.animalsOnce().none { it.activityId == animal.activityId && it.tag.equals(animal.tag.trim(), true) })
@@ -30,8 +31,23 @@ class FarmRepository(private val db: FarmDb) {
         if (animal.productionUnitId != null) require(dao.unitsOnce().any { it.id == animal.productionUnitId && it.activityId == animal.activityId })
         dao.updateAnimal(animal.copy(tag = animal.tag.trim()))
     }
-    suspend fun deleteAnimal(animal: LivestockAnimal) = dao.deleteAnimal(animal)
-    suspend fun addAnimalEvent(event: AnimalEvent) { require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0); dao.insertAnimalEvent(event) }
+    suspend fun archiveAnimal(animal: LivestockAnimal) = db.withTransaction {
+        val current = dao.animalOnce(animal.id) ?: throw IllegalArgumentException("Animal record no longer exists")
+        if (!current.isArchived) dao.updateAnimal(current.copy(isArchived = true))
+    }
+    suspend fun restoreAnimal(animal: LivestockAnimal) = db.withTransaction {
+        val current = dao.animalOnce(animal.id) ?: throw IllegalArgumentException("Animal record no longer exists")
+        if (current.isArchived) dao.updateAnimal(current.copy(isArchived = false))
+    }
+    suspend fun addAnimalEvent(event: AnimalEvent) = db.withTransaction {
+        require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0)
+        val animal = dao.animalOnce(event.animalId) ?: throw IllegalArgumentException("Animal record no longer exists")
+        dao.insertAnimalEvent(event)
+        when (event.eventType) {
+            "Death" -> dao.updateAnimal(animal.copy(status = "Deceased"))
+            "Sale" -> dao.updateAnimal(animal.copy(status = "Sold"))
+        }
+    }
     suspend fun deleteAnimalEvent(event: AnimalEvent) = dao.deleteAnimalEvent(event)
     suspend fun saveParty(party: TradingParty) { require(party.name.isNotBlank() && party.role in listOf("BUYER", "SUPPLIER", "BOTH")); if (party.id == 0L) dao.insertParty(party) else dao.updateParty(party) }
     suspend fun deleteParty(party: TradingParty) = dao.deleteParty(party)
@@ -83,7 +99,10 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun updateTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
-        dao.updateTask(task)
+        db.withTransaction {
+            require(!isDuplicateTask(dao.tasksOnce(), task)) { "An identical unfinished task already exists" }
+            dao.updateTask(task)
+        }
     }
     suspend fun deleteTask(task: FarmTask) = dao.deleteTask(task)
     suspend fun completeTask(task: FarmTask, completed: Boolean) = db.withTransaction {
@@ -91,8 +110,8 @@ class FarmRepository(private val db: FarmDb) {
         if (completed) {
             val nextDate = nextRecurringDueDate(task.dueDate, task.repeatRule)
             if (nextDate != null) {
-                val alreadyExists = dao.tasksOnce().any { it.title == task.title && it.dueDate == nextDate && it.repeatRule == task.repeatRule && it.activityId == task.activityId && it.productionUnitId == task.productionUnitId }
-                if (!alreadyExists) dao.insertTask(task.copy(id = 0, dueDate = nextDate, completed = false))
+                val nextTask = task.copy(id = 0, dueDate = nextDate, completed = false)
+                if (!isDuplicateTask(dao.tasksOnce(), nextTask)) dao.insertTask(nextTask)
             }
         }
     }
@@ -262,7 +281,7 @@ class FarmRepository(private val db: FarmDb) {
             // Preserve the local animal profile when its tag already exists.
             val animal = if (found != null) {
                 skipped++; found
-            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
+            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes"), isArchived = row.optBoolean("isArchived", false)).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
             animalMap[oldId] = animal.id
         }
         val existingAnimalEvents = dao.animalEventsOnce().toMutableList()
@@ -426,7 +445,9 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteMarketPrice(price: MarketPrice) = viewModelScope.launch { repo.deleteMarketPrice(price) }
     fun addAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.addAnimal(animal) }
     fun updateAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.updateAnimal(animal) }
-    fun deleteAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.deleteAnimal(animal) }
+    val archivedAnimals = repo.archivedAnimals.state()
+    fun archiveAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.archiveAnimal(animal) }
+    fun restoreAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.restoreAnimal(animal) }
     fun addAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.addAnimalEvent(event) }
     fun deleteAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.deleteAnimalEvent(event) }
     fun addProductionLog(log: ProductionLog) = viewModelScope.launch { repo.addProductionLog(log) }
@@ -436,10 +457,10 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
     fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
-    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t) }
-    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t) }
-    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t) }
-    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed) }
+    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t); refreshTaskReminders(getApplication()) }
+    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
+    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
+    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); if (completed) cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
@@ -455,7 +476,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun exportFullBackup(onDone: (String) -> Unit) = viewModelScope.launch { onDone(repo.fullBackup()) }
     fun importCsv(text: String, onDone: (Int, Int) -> Unit, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { if (isFullBackup(text)) repo.importFullBackup(text) else repo.importCsv(text) }
-            .onSuccess { (added, skipped) -> onDone(added, skipped) }
+            .onSuccess { (added, skipped) -> refreshTaskReminders(getApplication()); onDone(added, skipped) }
             .onFailure { error -> onError(error.message ?: "The selected backup could not be restored.") }
     }
 }
