@@ -37,6 +37,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,14 +97,23 @@ private val OFFLINE_GUIDES = listOf(
 )
 
 @Composable
-fun GrowAssistantScreen() {
+fun GrowAssistantScreen(vm: FarmViewModel) {
     val context = LocalContext.current
+    val activities by vm.activities.collectAsState()
+    val cropGardenActivities = activities.filter { it.type == ActivityType.CROPS || it.type == ActivityType.GARDEN }
     val scope = rememberCoroutineScope()
     var cameraVisible by remember { mutableStateOf(false) }
     var selectedPhoto by remember { mutableStateOf<Uri?>(null) }
     var photoProcessing by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     var showSettingsPrompt by remember { mutableStateOf(false) }
+    var isIdentifying by remember { mutableStateOf(false) }
+    var identification by remember { mutableStateOf<IdentifyResponseDto?>(null) }
+    var identificationError by remember { mutableStateOf<String?>(null) }
+    var showAddToFarm by remember { mutableStateOf(false) }
+    var selectedActivityId by remember { mutableStateOf<Long?>(null) }
+    var newActivityType by remember { mutableStateOf(ActivityType.CROPS) }
+    var farmSaveMessage by remember { mutableStateOf<String?>(null) }
     val guideDao = remember { GrowAssistantDb.get(context).guides() }
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
     var openedGuideId by remember { mutableStateOf<String?>(null) }
@@ -138,6 +149,8 @@ fun GrowAssistantScreen() {
             photoProcessing = true
             scope.launch {
                 selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                identification = null
+                identificationError = null
                 photoProcessing = false
                 if (selectedPhoto == null) permissionMessage = "We couldn't open that photo. Please choose another image."
             }
@@ -153,6 +166,8 @@ fun GrowAssistantScreen() {
                 photoProcessing = true
                 scope.launch {
                     selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    identification = null
+                    identificationError = null
                     photoProcessing = false
                     if (selectedPhoto == null) permissionMessage = "We couldn't process that photo. Please try again."
                 }
@@ -226,14 +241,84 @@ fun GrowAssistantScreen() {
                         contentDescription = "Selected plant photograph",
                         modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
                     )
-                    Text("The photo is prepared on this device. Identification will be enabled when the Farm Decor API is connected.", style = MaterialTheme.typography.bodySmall)
+                    Text("The photo is resized and prepared on this device before it is sent securely to Farm Decor's API.", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isIdentifying && !photoProcessing,
+                        onClick = {
+                            scope.launch {
+                                isIdentifying = true
+                                identificationError = null
+                                identification = null
+                                try {
+                                    val bytes = withContext(Dispatchers.IO) {
+                                        context.contentResolver.openInputStream(photo)?.use { it.readBytes() }
+                                            ?: throw IllegalArgumentException("The selected photo could not be opened.")
+                                    }
+                                    val response = GrowAssistantApi().identify(bytes)
+                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
+                                    identification = response
+                                } catch (error: Exception) {
+                                    identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
+                                } finally {
+                                    isIdentifying = false
+                                }
+                            }
+                        }
+                    ) { Text(if (isIdentifying) "Identifying…" else "Identify plant") }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { selectedPhoto = null }) { Text("Remove") }
+                        OutlinedButton(onClick = { selectedPhoto = null; identification = null }) { Text("Remove") }
                         Button(onClick = {
                             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                             if (granted) cameraVisible = true else cameraPermission.launch(Manifest.permission.CAMERA)
                         }) { Text("Retake") }
                     }
+                }
+            }
+        }
+
+        identificationError?.let { error ->
+            Card(Modifier.fillMaxWidth()) {
+                Text(error, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)
+            }
+        }
+
+        identification?.let { result ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Identification result", style = MaterialTheme.typography.titleLarge)
+                    val match = result.identification
+                    Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
+                    match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    match?.confidence?.let { score ->
+                        val shown = if (score in 0.0..1.0) "${(score * 100).toInt()}%" else score.toString()
+                        Text("Provider confidence: $shown", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (match?.candidates.orEmpty().size > 1) {
+                        Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
+                        match.candidates.drop(1).forEach { candidate ->
+                            Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
+                        }
+                    }
+                    result.farmDecorPlant?.let { plant ->
+                        Text(
+                            if (plant.guideAvailable) "Farm Decor has growing guidance for this plant." else "This plant is identified, but a Farm Decor guide is not available yet.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                selectedActivityId = cropGardenActivities.firstOrNull()?.id
+                                newActivityType = ActivityType.CROPS
+                                farmSaveMessage = null
+                                showAddToFarm = true
+                            }
+                        ) { Text("Add to My Farm") }
+                    } ?: Text("No exact Farm Decor catalogue match was found. The identification is shown without forcing a catalogue match.", style = MaterialTheme.typography.bodySmall)
+                    result.guides.forEach { guide ->
+                        Text("• ${guide.title}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    farmSaveMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
@@ -261,6 +346,63 @@ fun GrowAssistantScreen() {
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showAddToFarm) {
+        val plant = identification?.farmDecorPlant
+        if (plant != null) {
+            AlertDialog(
+                onDismissRequest = { showAddToFarm = false },
+                title = { Text("Add ${plant.name} to My Farm") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Choose an existing Crops or Garden activity, or create a new one.")
+                        cropGardenActivities.forEach { activity ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = selectedActivityId == activity.id,
+                                    onClick = { selectedActivityId = activity.id }
+                                )
+                                Text("${activity.name} · ${activity.type.label}")
+                            }
+                        }
+                        if (cropGardenActivities.isNotEmpty()) HorizontalDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.CROPS, onClick = {
+                                selectedActivityId = null
+                                newActivityType = ActivityType.CROPS
+                            })
+                            Text("Create a new Crops activity")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.GARDEN, onClick = {
+                                selectedActivityId = null
+                                newActivityType = ActivityType.GARDEN
+                            })
+                            Text("Create a new Garden activity")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.addIdentifiedPlantToFarm(
+                            plantName = plant.name,
+                            existingActivityId = selectedActivityId,
+                            newActivityType = newActivityType,
+                            onDone = {
+                                farmSaveMessage = "${plant.name} was added to My Farm."
+                                showAddToFarm = false
+                            },
+                            onError = { error ->
+                                farmSaveMessage = error
+                                showAddToFarm = false
+                            }
+                        )
+                    }) { Text("Confirm and add") }
+                },
+                dismissButton = { TextButton(onClick = { showAddToFarm = false }) { Text("Cancel") } }
+            )
+        }
     }
 
     openedGuide?.let { guide ->
