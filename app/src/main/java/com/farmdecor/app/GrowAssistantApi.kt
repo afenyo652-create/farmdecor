@@ -109,6 +109,10 @@ private data class ApiErrorDto(
 
 class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
+object GrowAssistantJson {
+    val instance = Json { ignoreUnknownKeys = true; explicitNulls = false }
+}
+
 /**
  * All Grow Assistant traffic goes to Farm Decor's API. The app never calls Pl@ntNet directly.
  * API keys and provider credentials remain on the server.
@@ -169,7 +173,7 @@ class GrowAssistantApi(
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        private val json = GrowAssistantJson.instance
         private val defaultClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(35, TimeUnit.SECONDS)
