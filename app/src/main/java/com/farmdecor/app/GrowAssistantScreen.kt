@@ -1,0 +1,358 @@
+package com.farmdecor.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.core.ImageCapture.OutputFileOptions
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+private data class OfflineGuide(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val content: String
+)
+
+/** Small bundled fallback. Server guides will replace these after the first successful sync. */
+private val OFFLINE_GUIDES = listOf(
+    OfflineGuide(
+        "container-garden",
+        "Container vegetable gardening",
+        "Grow vegetables where garden space is limited.",
+        "Choose a clean bucket, sack or container with drainage holes. Use a suitable growing medium mixed with mature compost. Place it where the crop receives enough sunlight, water consistently without waterlogging, and check leaves regularly for pests. Choose a container size that suits the crop's roots."
+    ),
+    OfflineGuide(
+        "compost-basics",
+        "Making compost",
+        "Turn suitable farm and kitchen waste into a soil amendment.",
+        "Mix dry materials such as dry leaves with green materials such as fresh plant trimmings. Keep the pile moist but not waterlogged and turn it periodically to introduce air. Avoid adding plastics, treated materials or meat and dairy waste to a simple household compost pile. Allow the material to mature before applying it."
+    ),
+    OfflineGuide(
+        "small-poultry",
+        "Starting a small poultry unit",
+        "Plan housing, feeding, water and health management.",
+        "Prepare a secure, dry and well-ventilated shelter before bringing in birds. Provide clean water and suitable feed every day. Follow a vaccination and biosecurity plan recommended by a local veterinary professional. Keep records of feed, mortality, treatments and production."
+    )
+)
+
+@Composable
+fun GrowAssistantScreen() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var cameraVisible by remember { mutableStateOf(false) }
+    var selectedPhoto by remember { mutableStateOf<Uri?>(null) }
+    var photoProcessing by remember { mutableStateOf(false) }
+    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var showSettingsPrompt by remember { mutableStateOf(false) }
+    var openedGuide by remember { mutableStateOf<OfflineGuide?>(null) }
+
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            permissionMessage = null
+            cameraVisible = true
+        } else {
+            val wasRequested = context.getSharedPreferences("grow_assistant_permissions", Context.MODE_PRIVATE)
+                .getBoolean("camera_requested", false)
+            val activity = context.findActivity()
+            val canExplain = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } ?: true
+            permissionMessage = if (wasRequested && !canExplain) {
+                "Camera access is disabled for Farm Decor. You can enable it in Android app settings, or choose an existing photo instead."
+            } else {
+                "Camera permission is needed to take a plant photo. You can allow it now or choose an existing photo."
+            }
+            showSettingsPrompt = wasRequested && !canExplain
+        }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            photoProcessing = true
+            scope.launch {
+                selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                photoProcessing = false
+                if (selectedPhoto == null) permissionMessage = "We couldn't open that photo. Please choose another image."
+            }
+        }
+    }
+
+    BackHandler(enabled = cameraVisible) { cameraVisible = false }
+
+    if (cameraVisible) {
+        PlantCameraCapture(
+            onPhotoCaptured = { uri ->
+                cameraVisible = false
+                photoProcessing = true
+                scope.launch {
+                    selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    photoProcessing = false
+                    if (selectedPhoto == null) permissionMessage = "We couldn't process that photo. Please try again."
+                }
+            },
+            onCancel = { cameraVisible = false }
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Grow Assistant", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Identify plants and learn how to grow them. Plant identification will use Farm Decor's secure service; your photo will not be sent directly to an identification provider by the app.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Identify a plant", style = MaterialTheme.typography.titleLarge)
+                Text("Take a clear photo of the whole plant, leaf, flower or fruit. You can also choose a photo already on your phone.")
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        if (granted) cameraVisible = true else {
+                            context.getSharedPreferences("grow_assistant_permissions", Context.MODE_PRIVATE)
+                                .edit().putBoolean("camera_requested", true).apply()
+                            cameraPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    }
+                ) { Text("Open camera") }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { photoPicker.launch(ActivityResultContracts.PickVisualMedia.ImageOnly) }
+                ) { Text("Choose a photo") }
+            }
+        }
+
+        permissionMessage?.let { message ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    if (showSettingsPrompt) {
+                        TextButton(onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                            context.startActivity(intent)
+                        }) { Text("Open app settings") }
+                    }
+                    TextButton(onClick = { permissionMessage = null; showSettingsPrompt = false }) { Text("Dismiss") }
+                }
+            }
+        }
+
+        if (photoProcessing) {
+            Text("Preparing photo…", style = MaterialTheme.typography.bodyMedium)
+        }
+
+        selectedPhoto?.let { photo ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Photo ready", style = MaterialTheme.typography.titleMedium)
+                    AsyncImage(
+                        model = photo,
+                        contentDescription = "Selected plant photograph",
+                        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+                    )
+                    Text("The photo is prepared on this device. Identification will be enabled when the Farm Decor API is connected.", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { selectedPhoto = null }) { Text("Remove") }
+                        Button(onClick = {
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (granted) cameraVisible = true else cameraPermission.launch(Manifest.permission.CAMERA)
+                        }) { Text("Retake") }
+                    }
+                }
+            }
+        }
+
+        Text("Growing guides", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "These starter guides are available offline. They will remain available until the online guide library has synced successfully.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OFFLINE_GUIDES.forEach { guide ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { openedGuide = guide }
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(guide.title, style = MaterialTheme.typography.titleMedium)
+                    Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
+                    Text("Read guide", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    openedGuide?.let { guide ->
+        AlertDialog(
+            onDismissRequest = { openedGuide = null },
+            title = { Text(guide.title) },
+            text = { Text(guide.content) },
+            confirmButton = { TextButton(onClick = { openedGuide = null }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun PlantCameraCapture(onPhotoCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val imageCapture = remember {
+        ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+    }
+    var captureError by remember { mutableStateOf<String?>(null) }
+    var isTakingPhoto by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        var provider: ProcessCameraProvider? = null
+        val listener = Runnable {
+            runCatching {
+                provider = providerFuture.get()
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                provider?.unbindAll()
+                provider?.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+            }.onFailure { captureError = "The camera could not be started. Please try again." }
+        }
+        providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose { provider?.unbindAll() }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Take a plant photo", style = MaterialTheme.typography.titleLarge)
+        Text("Keep the plant in focus and include useful features such as leaves, flowers or fruit.")
+        AndroidView(
+            factory = { previewView },
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        captureError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = onCancel, enabled = !isTakingPhoto) { Text("Cancel") }
+            Button(
+                modifier = Modifier.weight(1f),
+                enabled = !isTakingPhoto,
+                onClick = {
+                    isTakingPhoto = true
+                    val file = File(context.cacheDir, "grow-${UUID.randomUUID()}.jpg")
+                    val options = OutputFileOptions.Builder(file).build()
+                    imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                            isTakingPhoto = false
+                            onPhotoCaptured(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+                        }
+                        override fun onError(exception: ImageCaptureException) {
+                            isTakingPhoto = false
+                            captureError = "Photo capture failed. Please try again."
+                        }
+                    })
+                }
+            ) { Text(if (isTakingPhoto) "Capturing…" else "Take photo") }
+        }
+    }
+}
+
+private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalArgumentException("Photo could not be opened")
+    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+    var sample = 1
+    while (longest / sample > 2000) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalArgumentException("Photo could not be decoded")
+    val orientation = resolver.openInputStream(source)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+        ?: ExifInterface.ORIENTATION_NORMAL
+    val degrees = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+        else -> 0f
+    }
+    val matrix = Matrix().apply { if (degrees != 0f) postRotate(degrees) }
+    val rotated = if (degrees != 0f) Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) else decoded
+    val maxDimension = maxOf(rotated.width, rotated.height)
+    val scale = minOf(1f, 1600f / maxDimension.toFloat())
+    val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true) else rotated
+    val file = File(context.cacheDir, "grow-ready-${UUID.randomUUID()}.jpg")
+    FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 86, output) }
+    if (outputBitmap !== rotated) outputBitmap.recycle()
+    if (rotated !== decoded) rotated.recycle()
+    decoded.recycle()
+    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+}
+
+private fun Context.findActivity(): android.app.Activity? {
+    var current = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
