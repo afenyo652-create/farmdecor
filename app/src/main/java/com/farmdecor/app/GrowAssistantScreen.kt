@@ -346,7 +346,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
 
         Text("Growing guides", style = MaterialTheme.typography.titleLarge)
         Text(
-            "These starter guides are available offline. They will remain available until the online guide library has synced successfully.",
+            "Browse Farm Decor guides and your saved offline reading. The bundled starter guides remain available even before the online library is connected.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
