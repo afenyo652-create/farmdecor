@@ -118,6 +118,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var farmSaveMessage by remember { mutableStateOf<String?>(null) }
     var isLoadingGuide by remember { mutableStateOf<String?>(null) }
     var guideError by remember { mutableStateOf<String?>(null) }
+    var guideSyncMessage by remember { mutableStateOf<String?>(null) }
     val guideDao = remember { GrowAssistantDb.get(context).guides() }
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
     var openedGuideId by remember { mutableStateOf<String?>(null) }
@@ -128,10 +129,25 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             val photoCache = File(context.cacheDir, "grow-assistant")
             photoCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
         }
-        if (guideDao.count() == 0) {
-            guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
-                GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
-            })
+        guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
+            GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
+        })
+        val syncPrefs = context.getSharedPreferences("grow_assistant_sync", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastAttempt = syncPrefs.getLong("guides_last_attempt", 0L)
+        if (now - lastAttempt > 15L * 60 * 1000) {
+            syncPrefs.edit().putLong("guides_last_attempt", now).apply()
+            try {
+                val response = GrowAssistantApi().searchGuides()
+                if (response.success) {
+                    cacheGuideSummaries(guideDao, response.guides)
+                    guideSyncMessage = null
+                } else {
+                    guideSyncMessage = "The online guide library is unavailable. Your offline guides are still available."
+                }
+            } catch (_: Exception) {
+                guideSyncMessage = "Offline mode: your starter and saved guides remain available."
+            }
         }
     }
 
@@ -266,23 +282,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     val response = GrowAssistantApi().identify(bytes)
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
                                     identification = response
-                                    response.guides.forEach { remoteGuide ->
-                                        val key = "server-${remoteGuide.id}"
-                                        val cached = guideDao.getGuide(key)
-                                        guideDao.upsert(
-                                            GrowGuideEntity(
-                                                guideId = key,
-                                                title = remoteGuide.title,
-                                                summary = remoteGuide.shortDescription,
-                                                content = cached?.content.orEmpty(),
-                                                contentFormat = cached?.contentFormat ?: "blocks-json",
-                                                contentVersion = cached?.contentVersion ?: 1,
-                                                lastFetchedAt = System.currentTimeMillis(),
-                                                isBookmarked = cached?.isBookmarked ?: false,
-                                                isSavedOffline = cached?.isSavedOffline ?: false
-                                            )
-                                        )
-                                    }
+                                    cacheGuideSummaries(guideDao, response.guides)
                                 } catch (error: Exception) {
                                     identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
                                 } finally {
@@ -403,6 +403,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             }
         }
         guideError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        guideSyncMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
     }
@@ -488,6 +489,26 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     }
 }
 
+
+private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<GuideSummaryDto>) {
+    remoteGuides.forEach { remote ->
+        val key = "server-${remote.id}"
+        val cached = dao.getGuide(key)
+        dao.upsert(
+            GrowGuideEntity(
+                guideId = key,
+                title = remote.title,
+                summary = remote.shortDescription,
+                content = cached?.content.orEmpty(),
+                contentFormat = cached?.contentFormat ?: "blocks-json",
+                contentVersion = cached?.contentVersion ?: 1,
+                lastFetchedAt = System.currentTimeMillis(),
+                isBookmarked = cached?.isBookmarked ?: false,
+                isSavedOffline = cached?.isSavedOffline ?: false
+            )
+        )
+    }
+}
 
 @Composable
 private fun GuideContent(guide: GrowGuideEntity) {
