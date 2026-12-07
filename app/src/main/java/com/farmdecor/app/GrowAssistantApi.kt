@@ -149,7 +149,7 @@ class GrowAssistantApi(
     private fun endpoint(path: String): String {
         val normalized = baseUrl.trim()
         require(normalized.startsWith("https://")) { "Grow Assistant requires a secure HTTPS API address." }
-        return normalized.trimEnd('/') + "/api-path-placeholder".removeSuffix("/api-path-placeholder") + "/" + path.trimStart('/')
+        return normalized.trimEnd('/') + "/" + path.trimStart('/')
     }
 
     private inline fun <reified T> executeJson(request: Request): T {
