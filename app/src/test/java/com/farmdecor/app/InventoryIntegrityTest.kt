@@ -271,3 +271,63 @@ class MigrationTwelveToThirteenTest {
         } finally { helper.close() }
     }
 }
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationTenToElevenTest {
+    @Test fun addsReminderDefaultAndConvertsOnlyKnownPlantingEventsToExpenses() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(10) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE FarmTask (id INTEGER NOT NULL PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, dueDate INTEGER NOT NULL, activityId INTEGER, productionUnitId INTEGER, completed INTEGER NOT NULL, repeatRule TEXT NOT NULL, notes TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE FarmRecord (id INTEGER NOT NULL PRIMARY KEY, batchId INTEGER NOT NULL, kind TEXT NOT NULL, templateId TEXT, label TEXT NOT NULL, amountPesewas INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, note TEXT NOT NULL, date INTEGER NOT NULL)")
+                    db.execSQL("INSERT INTO FarmTask (id, title, category, dueDate, completed, repeatRule, notes) VALUES (1, 'Water', 'General', 100, 0, 'NONE', '')")
+                    db.execSQL("INSERT INTO FarmRecord (id, batchId, kind, templateId, label, amountPesewas, quantity, unit, note, date) VALUES (1, 1, 'EVENT', 'crop_plant', 'Planting', 500, 0, '', '', 100)")
+                    db.execSQL("INSERT INTO FarmRecord (id, batchId, kind, templateId, label, amountPesewas, quantity, unit, note, date) VALUES (2, 1, 'EVENT', 'crop_harvest', 'Harvest', 0, 1, 'kg', '', 100)")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val database = helper.writableDatabase
+            MIGRATION_10_11.migrate(database)
+            database.query("SELECT reminderEnabled FROM FarmTask WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst()); assertEquals(1, cursor.getInt(0))
+            }
+            database.query("SELECT kind FROM FarmRecord WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst()); assertEquals("EXPENSE", cursor.getString(0))
+            }
+            database.query("SELECT kind FROM FarmRecord WHERE id = 2").use { cursor ->
+                assertTrue(cursor.moveToFirst()); assertEquals("EVENT", cursor.getString(0))
+            }
+        } finally { helper.close() }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationElevenToTwelveTest {
+    @Test fun addsOptionalActivityToMovementWithoutChangingExistingStockHistory() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE InventoryMovement (id INTEGER NOT NULL PRIMARY KEY, inventoryItemId INTEGER NOT NULL, movementType TEXT NOT NULL, quantity REAL NOT NULL, date INTEGER NOT NULL, reason TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO InventoryMovement (id, inventoryItemId, movementType, quantity, date, reason) VALUES (1, 7, 'STOCK_OUT', 2.5, 100, 'Used')")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val database = helper.writableDatabase
+            MIGRATION_11_12.migrate(database)
+            database.query("SELECT activityId, quantity, reason FROM InventoryMovement WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertEquals(2.5, cursor.getDouble(1), 0.000001)
+                assertEquals("Used", cursor.getString(2))
+            }
+        } finally { helper.close() }
+    }
+}
