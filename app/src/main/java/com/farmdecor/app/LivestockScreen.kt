@@ -34,6 +34,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
     var editingAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
     var showAnimalForm by remember { mutableStateOf(false) }
     var eventAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
+    var eventToDelete by remember { mutableStateOf<AnimalEvent?>(null) }
     val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -78,7 +79,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
                                     val measure = if (event.quantity > 0.0) " · ${fmt(event.quantity)} ${event.unit}" else ""
                                     Text(event.details + measure + if (event.notes.isNotBlank()) " · ${event.notes}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                TextButton(onClick = { vm.deleteAnimalEvent(event) }) { Text("Remove") }
+                                TextButton(onClick = { eventToDelete = event }) { Text("Remove") }
                             }
                         }
                     }
@@ -160,10 +161,18 @@ fun LivestockRegistry(vm: FarmViewModel) {
             }
         }, confirmButton = { TextButton(enabled = parseOptionalDate(eventDate) != null && (quantity.isBlank() || (quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true)), onClick = {
             vm.addAnimalEvent(AnimalEvent(animalId = animal.id, eventType = type, date = parseOptionalDate(eventDate) ?: System.currentTimeMillis(), quantity = quantity.toDoubleOrNull() ?: 0.0, unit = unit.trim(), details = details.trim(), notes = notes.trim()))
-            if (type == "Death") vm.updateAnimal(animal.copy(status = "Deceased"))
-            if (type == "Sale") vm.updateAnimal(animal.copy(status = "Sold"))
             eventAnimal = null
         }) { Text("Save event") } }, dismissButton = { TextButton(onClick = { eventAnimal = null }) { Text("Cancel") } })
+    }
+
+    eventToDelete?.let { event ->
+        AlertDialog(
+            onDismissRequest = { eventToDelete = null },
+            title = { Text("Remove livestock event?") },
+            text = { Text("This permanently removes the ${event.eventType.lowercase()} entry from this animal's history.") },
+            confirmButton = { TextButton(onClick = { vm.deleteAnimalEvent(event); eventToDelete = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { eventToDelete = null }) { Text("Cancel") } }
+        )
     }
 }
 
