@@ -74,8 +74,9 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
             prefs.edit().putBoolean(key, true).apply()
         }
         Result.success()
-    } catch (_: Exception) {
-        Result.retry()
+        } catch (_: Exception) {
+            Result.retry()
+        }
     }
 }
 
