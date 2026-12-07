@@ -449,10 +449,10 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
     fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
-    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t) }
-    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t) }
-    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t) }
-    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed) }
+    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t); refreshTaskReminders(getApplication()) }
+    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
+    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); refreshTaskReminders(getApplication()) }
+    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); refreshTaskReminders(getApplication()) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
@@ -468,7 +468,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun exportFullBackup(onDone: (String) -> Unit) = viewModelScope.launch { onDone(repo.fullBackup()) }
     fun importCsv(text: String, onDone: (Int, Int) -> Unit, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { if (isFullBackup(text)) repo.importFullBackup(text) else repo.importCsv(text) }
-            .onSuccess { (added, skipped) -> onDone(added, skipped) }
+            .onSuccess { (added, skipped) -> refreshTaskReminders(getApplication()); onDone(added, skipped) }
             .onFailure { error -> onError(error.message ?: "The selected backup could not be restored.") }
     }
 }
