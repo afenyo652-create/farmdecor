@@ -373,8 +373,10 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         Button(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                selectedActivityId = cropGardenActivities.firstOrNull()?.id
+                                selectedActivityId = null
                                 newActivityType = ActivityType.CROPS
+                                hasChosenFarmTarget = false
+                                isSavingPlant = false
                                 farmSaveMessage = null
                                 showAddToFarm = true
                             }
@@ -390,7 +392,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
 
         Text("Growing guides", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Browse Farm Decor guides and your saved offline reading. The bundled starter guides remain available even before the online library is connected.",
+            "Browse Farm Decor guides and your saved offline reading. Opening an online guide saves its text for offline use; guide images are not downloaded yet.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -416,7 +418,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                         summary = detail.shortDescription,
                                         content = GrowAssistantJson.instance.encodeToString(detail.content),
                                         contentFormat = "blocks-json",
-                                        lastFetchedAt = System.currentTimeMillis()
+                                        lastFetchedAt = System.currentTimeMillis(),
+                                        isSavedOffline = true
                                     )
                                 )
                                 openedGuideId = guide.guideId
@@ -462,7 +465,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         cropGardenActivities.forEach { activity ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(
-                                    selected = selectedActivityId == activity.id,
+                                    selected = hasChosenFarmTarget && selectedActivityId == activity.id,
                                     onClick = { selectedActivityId = activity.id; hasChosenFarmTarget = true }
                                 )
                                 Text("${activity.name} · ${activity.type.label}")
@@ -470,7 +473,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         }
                         if (cropGardenActivities.isNotEmpty()) HorizontalDivider()
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.CROPS, onClick = {
+                            RadioButton(selected = hasChosenFarmTarget && selectedActivityId == null && newActivityType == ActivityType.CROPS, onClick = {
                                 selectedActivityId = null
                                 newActivityType = ActivityType.CROPS
                                 hasChosenFarmTarget = true
@@ -478,7 +481,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             Text("Create a new Crops activity")
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = selectedActivityId == null && newActivityType == ActivityType.GARDEN, onClick = {
+                            RadioButton(selected = hasChosenFarmTarget && selectedActivityId == null && newActivityType == ActivityType.GARDEN, onClick = {
                                 selectedActivityId = null
                                 newActivityType = ActivityType.GARDEN
                                 hasChosenFarmTarget = true
