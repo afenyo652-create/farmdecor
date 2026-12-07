@@ -23,6 +23,7 @@ data class GrowGuideEntity(
     val summary: String,
     /** Plain text for bundled fallback guides; structured JSON payloads can use the same field later. */
     val content: String,
+    val contentFormat: String = "plain",
     val contentVersion: Int = 1,
     val lastFetchedAt: Long = 0L,
     val isBookmarked: Boolean = false,
@@ -42,6 +43,12 @@ interface GrowGuideDao {
 
     @Query("SELECT COUNT(*) FROM grow_guides")
     suspend fun count(): Int
+
+    @Query("SELECT * FROM grow_guides WHERE guideId = :guideId LIMIT 1")
+    suspend fun getGuide(guideId: String): GrowGuideEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(guide: GrowGuideEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFallbackGuides(guides: List<GrowGuideEntity>)
