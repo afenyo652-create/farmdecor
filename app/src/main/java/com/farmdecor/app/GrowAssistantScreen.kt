@@ -61,6 +61,8 @@ import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -114,6 +116,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var selectedActivityId by remember { mutableStateOf<Long?>(null) }
     var newActivityType by remember { mutableStateOf(ActivityType.CROPS) }
     var farmSaveMessage by remember { mutableStateOf<String?>(null) }
+    var isLoadingGuide by remember { mutableStateOf<String?>(null) }
+    var guideError by remember { mutableStateOf<String?>(null) }
     val guideDao = remember { GrowAssistantDb.get(context).guides() }
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
     var openedGuideId by remember { mutableStateOf<String?>(null) }
@@ -258,6 +262,23 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     val response = GrowAssistantApi().identify(bytes)
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
                                     identification = response
+                                    response.guides.forEach { remoteGuide ->
+                                        val key = "server-${remoteGuide.id}"
+                                        val cached = guideDao.getGuide(key)
+                                        guideDao.upsert(
+                                            GrowGuideEntity(
+                                                guideId = key,
+                                                title = remoteGuide.title,
+                                                summary = remoteGuide.shortDescription,
+                                                content = cached?.content.orEmpty(),
+                                                contentFormat = cached?.contentFormat ?: "blocks-json",
+                                                contentVersion = cached?.contentVersion ?: 1,
+                                                lastFetchedAt = System.currentTimeMillis(),
+                                                isBookmarked = cached?.isBookmarked ?: false,
+                                                isSavedOffline = cached?.isSavedOffline ?: false
+                                            )
+                                        )
+                                    }
                                 } catch (error: Exception) {
                                     identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
                                 } finally {
@@ -332,7 +353,39 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         guides.forEach { guide ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { openedGuideId = guide.guideId }
+                onClick = {
+                    if (guide.content.isNotBlank()) {
+                        openedGuideId = guide.guideId
+                    } else if (guide.guideId.startsWith("server-")) {
+                        isLoadingGuide = guide.guideId
+                        guideError = null
+                        scope.launch {
+                            try {
+                                val remoteId = guide.guideId.removePrefix("server-").toLong()
+                                val response = GrowAssistantApi().fetchGuide(remoteId)
+                                if (!response.success) throw GrowAssistantApiException(response.message ?: "This guide could not be loaded.")
+                                val detail = response.guide ?: throw GrowAssistantApiException("The server did not return this guide.")
+                                val cached = guideDao.getGuide(guide.guideId) ?: guide
+                                guideDao.upsert(
+                                    cached.copy(
+                                        title = detail.title,
+                                        summary = detail.shortDescription,
+                                        content = GrowAssistantJson.instance.encodeToString(detail.content),
+                                        contentFormat = "blocks-json",
+                                        lastFetchedAt = System.currentTimeMillis()
+                                    )
+                                )
+                                openedGuideId = guide.guideId
+                            } catch (error: Exception) {
+                                guideError = error.message ?: "This guide could not be loaded. Please try again."
+                            } finally {
+                                isLoadingGuide = null
+                            }
+                        }
+                    } else {
+                        openedGuideId = guide.guideId
+                    }
+                }
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(guide.title, style = MaterialTheme.typography.titleMedium)
@@ -345,6 +398,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 }
             }
         }
+        guideError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
     }
 
@@ -409,7 +464,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         AlertDialog(
             onDismissRequest = { openedGuideId = null },
             title = { Text(guide.title) },
-            text = { Text(guide.content) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) { GuideContent(guide) }
+            },
             confirmButton = { TextButton(onClick = { openedGuideId = null }) { Text("Close") } },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -422,6 +479,35 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 }
             }
         )
+    }
+}
+
+
+@Composable
+private fun GuideContent(guide: GrowGuideEntity) {
+    if (guide.contentFormat != "blocks-json") {
+        Text(guide.content)
+        return
+    }
+    val blocks = remember(guide.guideId, guide.content) {
+        runCatching { GrowAssistantJson.instance.decodeFromString<List<GuideContentBlockDto>>(guide.content) }
+            .getOrDefault(emptyList())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            when (block.type.lowercase()) {
+                "heading", "subheading" -> Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                "list", "bullets", "steps" -> block.items.forEachIndexed { index, item ->
+                    Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                }
+                "image" -> block.imageUrl?.let { url ->
+                    AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                }
+                "video" -> block.videoUrl?.let { Text("Video: $it", style = MaterialTheme.typography.bodySmall) }
+                "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
+                else -> block.text?.let { Text(it) }
+            }
+        }
     }
 }
 
