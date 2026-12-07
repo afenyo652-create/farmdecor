@@ -172,6 +172,34 @@ class FarmRepository(private val db: FarmDb) {
         if (t != null && count > 0.0 && count.isFinite()) dao.insertRecord(FarmRecord(batchId = bid, kind = t.kind, templateId = t.id, label = t.label,
             amountPesewas = 0, quantity = count, unit = t.unit, note = "Starting count", date = System.currentTimeMillis()))
     }
+    /** Adds a confirmed Grow Assistant identification to the existing Crops/Garden model in one transaction. */
+    suspend fun addIdentifiedPlantToFarm(plantName: String, existingActivityId: Long?, newActivityType: ActivityType) = db.withTransaction {
+        val cleanName = plantName.trim()
+        require(cleanName.isNotBlank()) { "Plant name is required" }
+        require(newActivityType == ActivityType.CROPS || newActivityType == ActivityType.GARDEN) { "Choose a Crops or Garden activity" }
+        val allowedTypes = setOf(ActivityType.CROPS, ActivityType.GARDEN)
+        val target = if (existingActivityId != null) {
+            dao.activitiesOnce().firstOrNull { it.id == existingActivityId && it.type in allowedTypes }
+                ?: throw IllegalArgumentException("The selected farm activity is no longer available")
+        } else {
+            val activityName = if (newActivityType == ActivityType.CROPS) "My Crops" else "My Garden"
+            val id = dao.insertActivity(FarmActivity(name = activityName, type = newActivityType))
+            dao.insertBatch(Batch(activityId = id, name = defaultBatchName(newActivityType), startDate = System.currentTimeMillis()))
+            FarmActivity(id = id, name = activityName, type = newActivityType)
+        }
+        require(dao.unitsOnce().none { it.activityId == target.id && it.unitType == "Plant" && it.name.equals(cleanName, ignoreCase = true) }) {
+            "This plant is already listed in the selected activity"
+        }
+        dao.insertProductionUnit(
+            ProductionUnit(
+                activityId = target.id,
+                name = cleanName,
+                unitType = "Plant",
+                varietySpeciesBreed = cleanName,
+                notes = "Added from Grow Assistant"
+            )
+        )
+    }
     suspend fun addBatch(activityId: Long, name: String) { dao.insertBatch(Batch(activityId = activityId, name = name, startDate = System.currentTimeMillis())) }
     suspend fun saveRecord(r: FarmRecord) { require(r.label.isNotBlank() && r.amountPesewas >= 0 && r.quantity.isFinite() && r.quantity >= 0.0); templateById(r.templateId)?.let { require(it.kind == r.kind) }; if (r.id == 0L) dao.insertRecord(r) else dao.updateRecord(r) }
     suspend fun setBatchClosed(b: Batch, closed: Boolean) { dao.updateBatch(b.copy(closed = closed)) }
@@ -466,6 +494,17 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
     fun archiveInventory(i: InventoryItem) = viewModelScope.launch { repo.archiveInventory(i) }
     fun restoreInventory(i: InventoryItem) = viewModelScope.launch { repo.restoreInventory(i) }
+    fun addIdentifiedPlantToFarm(
+        plantName: String,
+        existingActivityId: Long?,
+        newActivityType: ActivityType,
+        onDone: () -> Unit,
+        onError: (String) -> Unit
+    ) = viewModelScope.launch {
+        runCatching { repo.addIdentifiedPlantToFarm(plantName, existingActivityId, newActivityType) }
+            .onSuccess { onDone() }
+            .onFailure { onError(it.message ?: "The plant could not be added to My Farm.") }
+    }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
     fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
     fun addBatch(activityId: Long, name: String) = viewModelScope.launch { repo.addBatch(activityId, name) }
