@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="database" path="growassistant.db"/>
+    <exclude domain="database" path="growassistant.db-wal"/>
+    <exclude domain="database" path="growassistant.db-shm"/>
 </full-backup-content>
