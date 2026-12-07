@@ -43,6 +43,23 @@ class InventoryIntegrityTest {
         return requireNotNull(db.dao().inventoryItemOnce(id))
     }
 
+    @Test fun livestockArchivePreservesAnimalAndEventHistoryAndCanBeRestored() = runBlocking {
+        val activityId = db.dao().insertActivity(FarmActivity(name = "Goats", type = ActivityType.LIVESTOCK))
+        val animalId = db.dao().insertAnimal(LivestockAnimal(activityId = activityId, tag = "G-001", species = "Goat"))
+        db.dao().insertAnimalEvent(AnimalEvent(animalId = animalId, eventType = "Vaccination", details = "PPR"))
+        val animal = requireNotNull(db.dao().animalOnce(animalId))
+
+        repository.archiveAnimal(animal)
+        assertTrue(db.dao().animals().first().isEmpty())
+        assertEquals(1, db.dao().archivedAnimals().first().size)
+        assertEquals(1, db.dao().animalEventsOnce().size)
+
+        repository.restoreAnimal(animal)
+        assertEquals(1, db.dao().animals().first().size)
+        assertTrue(db.dao().archivedAnimals().first().isEmpty())
+        assertEquals("Vaccination", db.dao().animalEventsOnce().single().eventType)
+    }
+
     @Test fun openingBalanceIsRecordedInMovementLedger() = runBlocking {
         val item = newItem(12.5)
         val movements = db.dao().inventoryMovementsOnce()
@@ -220,5 +237,37 @@ class MigrationNineToTenTest {
         } finally {
             helper.close()
         }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class MigrationTwelveToThirteenTest {
+    @Test fun existingLivestockDefaultsToActiveAndRetainsAnimalEvents() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE LivestockAnimal (id INTEGER NOT NULL PRIMARY KEY, activityId INTEGER NOT NULL, productionUnitId INTEGER, tag TEXT NOT NULL, name TEXT NOT NULL, species TEXT NOT NULL, sex TEXT NOT NULL, birthDate INTEGER, acquiredDate INTEGER NOT NULL, status TEXT NOT NULL, notes TEXT NOT NULL)")
+                    db.execSQL("CREATE TABLE AnimalEvent (id INTEGER NOT NULL PRIMARY KEY, animalId INTEGER NOT NULL, eventType TEXT NOT NULL, date INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, details TEXT NOT NULL, notes TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO LivestockAnimal (id, activityId, tag, name, species, sex, acquiredDate, status, notes) VALUES (1, 1, 'G-001', '', 'Goat', 'Unknown', 100, 'Active', '')")
+                    db.execSQL("INSERT INTO AnimalEvent (id, animalId, eventType, date, quantity, unit, details, notes) VALUES (1, 1, 'Vaccination', 100, 0, '', 'PPR', '')")
+                }
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val database = helper.writableDatabase
+            MIGRATION_12_13.migrate(database)
+            database.query("SELECT isArchived FROM LivestockAnimal WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+            database.query("SELECT COUNT(*) FROM AnimalEvent WHERE animalId = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1, cursor.getInt(0))
+            }
+        } finally { helper.close() }
     }
 }
