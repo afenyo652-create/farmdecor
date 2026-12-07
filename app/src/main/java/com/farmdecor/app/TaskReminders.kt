@@ -90,14 +90,16 @@ suspend fun refreshTaskReminders(context: Context) {
     work.cancelAllWorkByTag(TASK_REMINDER_TAG)
 
     val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        manager.activeNotifications.filter { it.tag?.startsWith("farm_task_") == true }.forEach {
-            manager.cancel(it.tag, it.id)
-        }
-    }
-
     val now = System.currentTimeMillis()
     val tasks = FarmDb.get(ctx).dao().tasksOnce()
+    val activeTasksById = tasks.filter { !it.completed && it.reminderEnabled }.associateBy { it.id }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        manager.activeNotifications.filter { notification ->
+            val taskId = notification.tag?.removePrefix("farm_task_")?.toLongOrNull()
+            val task = taskId?.let(activeTasksById::get)
+            notification.tag?.startsWith("farm_task_") == true && (task == null || task.dueDate > now)
+        }.forEach { manager.cancel(it.tag, it.id) }
+    }
     val prefs = ctx.getSharedPreferences(TASK_REMINDER_STATE, Context.MODE_PRIVATE)
     val activeKeys = tasks.filter { !it.completed && it.reminderEnabled }.mapTo(mutableSetOf()) { "${it.id}_${it.dueDate}" }
     prefs.edit().apply {
