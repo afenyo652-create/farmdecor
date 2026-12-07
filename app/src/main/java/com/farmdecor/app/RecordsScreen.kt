@@ -40,7 +40,7 @@ import java.util.*
             AssistChip(onClick = { newBatch = true }, label = { Text("+ New ${batchWord(act.type).lowercase()}") }) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Button(onClick = { editing = null; show = true }) { Text(stringResource(R.string.add_record)) }
         OutlinedButton(onClick = { vm.setBatchClosed(batch, !batch.closed) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.secondary)) { Text(if (batch.closed) stringResource(R.string.reopen) else stringResource(R.string.close_batch)) } }
-        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FarmCard(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val s = stockResult(list); val warn = MaterialTheme.colorScheme.error
             Text((if (batch.closed) "✅ " else "🟢 ") + (if (batch.closed) stringResource(R.string.closed) else stringResource(R.string.in_progress)), fontWeight = FontWeight.SemiBold)
             if (hasStock(act.type)) Text(stringResource(R.string.current_stock_1_s_lost, fmt(s.count), fmt(lossCount(list))))
