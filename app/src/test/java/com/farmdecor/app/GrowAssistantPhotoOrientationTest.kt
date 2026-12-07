@@ -6,7 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class GrowAssistantPhotoOrientationTest {
     @Test
     fun normalAndUndefinedOrientationNeedNoTransform() {
@@ -16,7 +19,15 @@ class GrowAssistantPhotoOrientationTest {
 
     @Test
     fun allSevenNonNormalExifOrientationsHaveTransforms() {
-        (ExifInterface.ORIENTATION_FLIP_HORIZONTAL..ExifInterface.ORIENTATION_ROTATE_270).forEach { orientation ->
+        listOf(
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL,
+            ExifInterface.ORIENTATION_ROTATE_180,
+            ExifInterface.ORIENTATION_FLIP_VERTICAL,
+            ExifInterface.ORIENTATION_TRANSPOSE,
+            ExifInterface.ORIENTATION_ROTATE_90,
+            ExifInterface.ORIENTATION_TRANSVERSE,
+            ExifInterface.ORIENTATION_ROTATE_270
+        ).forEach { orientation ->
             assertNotNull("Missing transform for EXIF orientation $orientation", growPhotoOrientationMatrix(orientation))
         }
     }
