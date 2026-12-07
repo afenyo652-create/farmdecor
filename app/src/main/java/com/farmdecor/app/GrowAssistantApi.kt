@@ -127,6 +127,7 @@ class GrowAssistantApi(
     suspend fun identify(images: List<ByteArray>): IdentifyResponseDto = withContext(Dispatchers.IO) {
         require(images.isNotEmpty() && images.size <= 5) { "Choose between one and five plant photos." }
         require(images.all { it.isNotEmpty() }) { "One of the selected plant photos is empty." }
+        require(images.sumOf { it.size.toLong() } <= 45L * 1024 * 1024) { "The selected photos are too large. Choose fewer or smaller images." }
         val multipartBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
         images.forEachIndexed { index, bytes ->
             multipartBuilder.addFormDataPart(
