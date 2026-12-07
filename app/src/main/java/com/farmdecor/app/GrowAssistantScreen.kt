@@ -132,7 +132,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             photoCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
         }
         val syncPrefs = context.getSharedPreferences("grow_assistant_sync", Context.MODE_PRIVATE)
-        if (!syncPrefs.getBoolean("guides_synced_successfully", false)) {
+        if (!syncPrefs.getBoolean("guides_synced_successfully", false) || guideDao.count() == 0) {
             guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
                 GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
             })
