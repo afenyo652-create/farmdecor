@@ -8,7 +8,11 @@ android {
     namespace = "com.farmdecor.app"
     compileSdk = 34
     defaultConfig { applicationId = "com.farmdecor.app"; minSdk = 24; targetSdk = 34; versionCode = 19; versionName = "0.4.8" }
-    buildFeatures { compose = true }
+    buildTypes {
+        debug { buildConfigField("String", "GROW_ASSISTANT_BASE_URL", "\"https://farmdecor-api.zilideon.com/api/v1/\"") }
+        release { buildConfigField("String", "GROW_ASSISTANT_BASE_URL", "\"https://farmdecor-api.zilideon.com/api/v1/\"") }
+    }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests { isIncludeAndroidResources = true } }
@@ -26,6 +30,12 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.camera:camera-core:1.4.1")
+    implementation("androidx.camera:camera-camera2:1.4.1")
+    implementation("androidx.camera:camera-lifecycle:1.4.1")
+    implementation("androidx.camera:camera-view:1.4.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
     ksp("androidx.room:room-compiler:2.6.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
