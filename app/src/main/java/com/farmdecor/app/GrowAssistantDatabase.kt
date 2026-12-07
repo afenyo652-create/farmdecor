@@ -47,6 +47,9 @@ interface GrowGuideDao {
     @Query("SELECT * FROM grow_guides WHERE guideId = :guideId LIMIT 1")
     suspend fun getGuide(guideId: String): GrowGuideEntity?
 
+    @Query("DELETE FROM grow_guides WHERE guideId IN ('container-garden', 'compost-basics', 'small-poultry') AND isBookmarked = 0")
+    suspend fun removeUnbookmarkedFallbackGuides()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(guide: GrowGuideEntity)
 
