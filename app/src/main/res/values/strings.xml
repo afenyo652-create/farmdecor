@@ -103,4 +103,9 @@
     <string name="today_hint_title">How Today works</string>
     <string name="today_hint_body">Tap a picture below to log something in a few seconds. Use More for anything else. Your numbers update straight away.</string>
     <string name="today_hint_ok">Got it</string>
+    <string name="amount_not_counted">Amounts on Event and Used-at-home entries are not added to money spent. Choose Expense to count a cost.</string>
+    <string name="today_my_animals">My animals</string>
+    <string name="today_use_stock">Use from stock</string>
+    <string name="today_not_enough">Not enough in stock</string>
+    <string name="today_use_note">What was it used for? (optional)</string>
 </resources>

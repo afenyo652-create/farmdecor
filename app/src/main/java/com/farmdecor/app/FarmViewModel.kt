@@ -78,7 +78,7 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun addTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
-        dao.insertTask(task)
+        db.withTransaction { if (!isDuplicateTask(dao.tasksOnce(), task)) dao.insertTask(task) }
     }
     suspend fun updateTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
@@ -98,12 +98,14 @@ class FarmRepository(private val db: FarmDb) {
     }
     suspend fun addInventory(item: InventoryItem): Long = db.withTransaction {
         require(item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0)
+        if (item.productionUnitId != null) require(item.activityId != null && dao.unitsOnce().any { it.id == item.productionUnitId && it.activityId == item.activityId })
         val id = dao.insertInventoryItem(item)
         dao.insertInventoryMovement(InventoryMovement(inventoryItemId = id, movementType = "OPENING", quantity = item.quantity, reason = "Opening balance"))
         id
     }
     suspend fun updateInventory(item: InventoryItem) = db.withTransaction {
         require(item.id > 0L && item.name.isNotBlank() && item.quantity.isFinite() && item.quantity >= 0.0 && item.reorderLevel.isFinite() && item.reorderLevel >= 0.0)
+        if (item.productionUnitId != null) require(item.activityId != null && dao.unitsOnce().any { it.id == item.productionUnitId && it.activityId == item.activityId })
         val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
         val delta = item.quantity - current.quantity
         dao.updateInventoryItem(item.copy(quantity = item.quantity))
@@ -116,8 +118,9 @@ class FarmRepository(private val db: FarmDb) {
             ))
         }
     }
-    suspend fun adjustInventory(item: InventoryItem, delta: Double, reason: String) = db.withTransaction {
+    suspend fun adjustInventory(item: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = db.withTransaction {
         require(item.id > 0L && delta.isFinite() && delta != 0.0 && reason.isNotBlank())
+        require(activityId == null || dao.activitiesOnce().any { it.id == activityId })
         val current = dao.inventoryItemOnce(item.id) ?: throw IllegalArgumentException("Inventory item no longer exists")
         val updatedQuantity = current.quantity + delta
         require(current.quantity.isFinite() && updatedQuantity.isFinite() && updatedQuantity >= 0.0)
@@ -126,7 +129,8 @@ class FarmRepository(private val db: FarmDb) {
             inventoryItemId = current.id,
             movementType = if (delta > 0.0) "STOCK_IN" else "STOCK_OUT",
             quantity = kotlin.math.abs(delta),
-            reason = reason.trim()
+            reason = reason.trim(),
+            activityId = activityId
         ))
     }
     suspend fun archiveInventory(item: InventoryItem) = db.withTransaction {
@@ -312,7 +316,7 @@ class FarmRepository(private val db: FarmDb) {
             val found = existingTasks.firstOrNull { it.title == title && it.dueDate == due }
             val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
-            val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"))
+            val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"), reminderEnabled = row.optBoolean("reminderEnabled", true))
             // An imported duplicate must never roll back a locally completed/edited task.
             if (found != null) skipped++ else { dao.insertTask(task); existingTasks.add(task); added++ }
         }
@@ -325,7 +329,7 @@ class FarmRepository(private val db: FarmDb) {
             if (itemId !in newlyAddedInventoryIds) { skipped++; continue }
             val date = row.optLong("date"); val type = row.optString("movementType"); val qty = row.optDouble("quantity"); val reason = row.optString("reason")
             if (type.isBlank() || !qty.isFinite() || qty < 0.0) { skipped++; continue }
-            if (existingMovements.none { it.inventoryItemId == itemId && it.date == date && it.movementType == type && it.quantity == qty && it.reason == reason }) { val movement = InventoryMovement(inventoryItemId = itemId, movementType = type, quantity = qty, date = date, reason = reason); dao.insertInventoryMovement(movement); existingMovements.add(movement); added++ } else skipped++
+            if (existingMovements.none { it.inventoryItemId == itemId && it.date == date && it.movementType == type && it.quantity == qty && it.reason == reason }) { val movement = InventoryMovement(inventoryItemId = itemId, activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")], movementType = type, quantity = qty, date = date, reason = reason); dao.insertInventoryMovement(movement); existingMovements.add(movement); added++ } else skipped++
         }
         val productionRows = root.optJSONArray("productionLogs") ?: org.json.JSONArray()
         val existingProduction = dao.productionLogsOnce().toMutableList()
@@ -438,7 +442,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
-    fun adjustInventory(i: InventoryItem, delta: Double, reason: String) = viewModelScope.launch { repo.adjustInventory(i, delta, reason) }
+    fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
     fun archiveInventory(i: InventoryItem) = viewModelScope.launch { repo.archiveInventory(i) }
     fun restoreInventory(i: InventoryItem) = viewModelScope.launch { repo.restoreInventory(i) }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }

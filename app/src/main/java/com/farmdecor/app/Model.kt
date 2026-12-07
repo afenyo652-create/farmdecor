@@ -49,7 +49,8 @@ data class FarmTask(
     val productionUnitId: Long? = null,
     val completed: Boolean = false,
     val repeatRule: String = "NONE",
-    val notes: String = ""
+    val notes: String = "",
+    @ColumnInfo(defaultValue = "1") val reminderEnabled: Boolean = true
 )
 
 @Entity(
@@ -81,7 +82,9 @@ data class InventoryMovement(
     val movementType: String,
     val quantity: Double,
     val date: Long = System.currentTimeMillis(),
-    val reason: String = ""
+    val reason: String = "",
+    /** Optional: which activity the stock was used for. A plain label, no money and no link to records. */
+    val activityId: Long? = null
 )
 
 @Entity data class FarmActivity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val type: ActivityType)
@@ -300,13 +303,13 @@ data class MarketPrice(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 10, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 12, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { inst = it } }
     }
 }
 
@@ -409,4 +412,19 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE InventoryItem ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
     }
+}
+
+
+/** v10 -> v11: tasks get an on/off reminder switch. Planting used to be an Event, which the spending total ignores, so existing planting records become Expenses and their cost now counts. */
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE FarmTask ADD COLUMN reminderEnabled INTEGER NOT NULL DEFAULT 1")
+        db.execSQL("UPDATE FarmRecord SET kind = 'EXPENSE' WHERE templateId IN ('crop_plant', 'garden_plant') AND kind = 'EVENT'")
+    }
+}
+
+
+/** v11 -> v12: stock movements can say which activity the stock was used for. */
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE InventoryMovement ADD COLUMN activityId INTEGER") }
 }

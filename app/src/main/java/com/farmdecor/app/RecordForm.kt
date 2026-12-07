@@ -51,7 +51,7 @@ import androidx.compose.ui.window.DialogProperties
                         FilterChip(selected = k == x, onClick = { k = x; if (templateById(tid)?.kind != x) tid = null }, label = { Text("${kindEmoji(x)} ${x.label}") }) } }
                     OutlinedTextField(l, { l = it; tid = null }, full, label = { Text(stringResource(R.string.what_or_type_your)) },
                         supportingText = { if (customWarn) Text(stringResource(R.string.this_custom_entry_will_not)) })
-                    OutlinedTextField(a, { a = it }, full, label = { Text(stringResource(R.string.amount_gh_optional)) }, keyboardOptions = dec, isError = !moneyOk)
+                    OutlinedTextField(a, { a = it }, full, label = { Text(stringResource(R.string.amount_gh_optional)) }, keyboardOptions = dec, isError = !moneyOk, supportingText = { if ((k == RecordKind.EVENT || k == RecordKind.HOME_USE) && a.isNotBlank()) Text(stringResource(R.string.amount_not_counted)) })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(q, { q = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.quantity)) }, keyboardOptions = dec, isError = !qtyOk || needQty,
                             supportingText = { if (needQty) Text(stringResource(R.string.enter_how_many_so)) })

@@ -13,6 +13,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val ANIMAL_SEX = listOf("Female", "Male", "Unknown")
+private val ANIMAL_STATUS = listOf("Active", "Sold", "Deceased", "Culled")
+private val COMMON_SPECIES = listOf("Cattle", "Goat", "Sheep", "Pig", "Rabbit", "Grasscutter")
 private val ANIMAL_EVENT_TYPES = listOf("Weight", "Feeding", "Vaccination", "Treatment", "Breeding", "Pregnancy check", "Confirmed pregnancy", "Birth", "Sale", "Death", "Other")
 private fun parseOptionalDate(value: String): Long? = if (value.isBlank()) null else parseIsoDateAtNoon(value)
 
@@ -36,7 +39,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         Text("Individual livestock records", style = MaterialTheme.typography.titleLarge)
         Text("Give each animal a unique tag and keep its own identity, location and dated history. This is separate from batch-level production totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (livestockActivities.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) { Text("Add a Livestock enterprise in My Farm before registering individual animals.", Modifier.padding(14.dp)) }
+            Card(Modifier.fillMaxWidth()) { Text("The animal register is for livestock such as cattle, goats, sheep and pigs. Add an activity of type Livestock in My Farm first.", Modifier.padding(14.dp)) }
             return@Column
         }
         Box {
@@ -92,6 +95,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         var status by remember(existing) { mutableStateOf(existing?.status ?: "Active") }
         var birthDate by remember(existing) { mutableStateOf(existing?.birthDate?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(it)) }.orEmpty()) }
         var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
+        var acquired by remember(existing) { mutableLongStateOf(existing?.acquiredDate ?: System.currentTimeMillis()) }
         var unitId by remember(existing, units) { mutableStateOf(existing?.productionUnitId) }
         var unitMenu by remember { mutableStateOf(false) }
         val enterpriseUnits = units.filter { it.activityId == selectedActivityId }
@@ -101,10 +105,12 @@ fun LivestockRegistry(vm: FarmViewModel) {
                 OutlinedTextField(tag, { tag = it }, label = { Text("Unique animal tag / ID") }, singleLine = true, isError = duplicateTag)
                 if (duplicateTag) Text("This tag is already used in this livestock enterprise.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { name = it }, label = { Text("Name (optional)") }, singleLine = true)
-                OutlinedTextField(species, { species = it }, label = { Text("Species / breed") }, singleLine = true)
-                OutlinedTextField(sex, { sex = it }, label = { Text("Sex") }, singleLine = true)
-                OutlinedTextField(status, { status = it }, label = { Text("Status (e.g. Active, Sold, Deceased)") }, singleLine = true)
-                OutlinedTextField(birthDate, { birthDate = it }, label = { Text("Birth date (YYYY-MM-DD, optional)") }, singleLine = true)
+                ChipRow("Species", COMMON_SPECIES, species, showCustom = false) { species = it }
+                OutlinedTextField(species, { species = it }, label = { Text("Species / breed (you can type your own)") }, singleLine = true)
+                ChipRow("Sex", ANIMAL_SEX, sex) { sex = it }
+                ChipRow("Status", ANIMAL_STATUS, status) { status = it }
+                DateField("Birth date", parseOptionalDate(birthDate), { birthDate = it?.let { v -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(v)) }.orEmpty() }, optional = true)
+                DateField("Acquired", acquired, { acquired = it ?: acquired }, optional = false)
                 Box { OutlinedButton(onClick = { unitMenu = true }) { Text(enterpriseUnits.firstOrNull { it.id == unitId }?.name ?: "No production unit") }; DropdownMenu(unitMenu, { unitMenu = false }) {
                     DropdownMenuItem(text = { Text("No production unit") }, onClick = { unitId = null; unitMenu = false })
                     enterpriseUnits.forEach { u -> DropdownMenuItem(text = { Text(u.name) }, onClick = { unitId = u.id; unitMenu = false }) }
@@ -112,7 +118,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2)
             }
         }, confirmButton = { TextButton(enabled = tag.isNotBlank() && !duplicateTag && (birthDate.isBlank() || parseOptionalDate(birthDate) != null), onClick = {
-            val animal = LivestockAnimal(id = existing?.id ?: 0, activityId = selectedActivityId, productionUnitId = unitId, tag = tag.trim(), name = name.trim(), species = species.trim(), sex = sex.trim().ifBlank { "Unknown" }, birthDate = parseOptionalDate(birthDate), acquiredDate = existing?.acquiredDate ?: System.currentTimeMillis(), status = status.trim().ifBlank { "Active" }, notes = notes.trim())
+            val animal = LivestockAnimal(id = existing?.id ?: 0, activityId = selectedActivityId, productionUnitId = unitId, tag = tag.trim(), name = name.trim(), species = species.trim(), sex = sex.trim().ifBlank { "Unknown" }, birthDate = parseOptionalDate(birthDate), acquiredDate = acquired, status = status.trim().ifBlank { "Active" }, notes = notes.trim())
             if (existing == null) vm.addAnimal(animal) else vm.updateAnimal(animal)
             showAnimalForm = false
         }) { Text("Save") } }, dismissButton = { TextButton(onClick = { showAnimalForm = false }) { Text("Cancel") } })
@@ -129,7 +135,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         AlertDialog(onDismissRequest = { eventAnimal = null }, title = { Text("Add history · ${animal.tag}") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Box { OutlinedButton(onClick = { typeMenu = true }) { Text(type) }; DropdownMenu(typeMenu, { typeMenu = false }) { ANIMAL_EVENT_TYPES.forEach { value -> DropdownMenuItem(text = { Text(value) }, onClick = { type = value; typeMenu = false }) } } }
-                OutlinedTextField(eventDate, { eventDate = it }, label = { Text("Event date (YYYY-MM-DD)") }, singleLine = true, isError = parseOptionalDate(eventDate) == null)
+                DateField("Event date", parseOptionalDate(eventDate), { eventDate = it?.let { v -> SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(v)) }.orEmpty() }, optional = false)
                 OutlinedTextField(quantity, { quantity = it }, label = { Text("Measurement (optional)") }, singleLine = true)
                 OutlinedTextField(unit, { unit = it }, label = { Text("Unit (e.g. kg, litres, doses)") }, singleLine = true)
                 OutlinedTextField(details, { details = it }, label = { Text("Details") }, minLines = 2)
@@ -141,5 +147,30 @@ fun LivestockRegistry(vm: FarmViewModel) {
             if (type == "Sale") vm.updateAnimal(animal.copy(status = "Sold"))
             eventAnimal = null
         }) { Text("Save event") } }, dismissButton = { TextButton(onClick = { eventAnimal = null }) { Text("Cancel") } })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun ChipRow(label: String, options: List<String>, selected: String, showCustom: Boolean = true, onSelect: (String) -> Unit) {
+    val all = if (!showCustom || selected.isBlank() || selected in options) options else options + selected
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { all.forEach { o -> FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(o) }) } }
+}
+
+/** Tap-to-pick date, so nobody has to type YYYY-MM-DD. Optional dates can be cleared. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun DateField(label: String, value: Long?, onChange: (Long?) -> Unit, optional: Boolean) {
+    var show by remember { mutableStateOf(false) }
+    val shown = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { show = true }, modifier = Modifier.weight(1f)) { Text("$label: " + (value?.let { shown.format(Date(it)) } ?: "Not set")) }
+        if (optional && value != null) TextButton(onClick = { onChange(null) }) { Text("Clear") }
+    }
+    if (show) {
+        val base = value ?: System.currentTimeMillis()
+        val ds = rememberDatePickerState(initialSelectedDateMillis = localDateToPickerMillis(base))
+        DatePickerDialog(onDismissRequest = { show = false },
+            confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { onChange(withPickedDate(withPickedTime(base, 12, 0), it)) }; show = false }) { Text("OK") } },
+            dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }) { DatePicker(state = ds) }
     }
 }

@@ -7,7 +7,7 @@ plugins {
 android {
     namespace = "com.farmdecor.app"
     compileSdk = 34
-    defaultConfig { applicationId = "com.farmdecor.app"; minSdk = 24; targetSdk = 34; versionCode = 16; versionName = "0.4.5" }
+    defaultConfig { applicationId = "com.farmdecor.app"; minSdk = 24; targetSdk = 34; versionCode = 19; versionName = "0.4.8" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

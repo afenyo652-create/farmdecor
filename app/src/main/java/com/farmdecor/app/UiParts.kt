@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,3 +37,12 @@ fun weatherEmoji(d: Day) = if (d.chance >= 60 || d.rain >= 10) "🌧️" else if
 @Composable fun EmptyState(emoji: String, text: String) {
     Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(emoji, fontSize = 56.sp); Spacer(Modifier.height(8.dp)); Text(text, style = MaterialTheme.typography.bodyLarge) } }
+
+/** A button that opens a menu of choices. Ids are nullable so "none" can be one of the options. */
+@Composable fun OptionPicker(current: String, options: List<Pair<Long?, String>>, onPick: (Long?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text(current) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { options.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { onPick(id); open = false }) } }
+    }
+}

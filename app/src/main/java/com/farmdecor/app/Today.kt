@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,18 +49,19 @@ private const val DAY_MS = 86_400_000L
 private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun Today(vm: FarmViewModel) {
+@Composable fun Today(vm: FarmViewModel, openReminders: Boolean = false, onRemindersOpened: () -> Unit = {}) {
     val acts by vm.activities.collectAsStateWithLifecycle(); val batches by vm.batches.collectAsStateWithLifecycle()
-    val recs by vm.records.collectAsStateWithLifecycle(); val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val recs by vm.records.collectAsStateWithLifecycle(); val tasks by vm.tasks.collectAsStateWithLifecycle(); val stock by vm.inventory.collectAsStateWithLifecycle()
     var selAct by rememberSaveable { mutableLongStateOf(-1L) }; var sub by rememberSaveable { mutableIntStateOf(0) }
-    var action by remember { mutableStateOf<QuickAction?>(null) }; var form by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<QuickAction?>(null) }; var form by remember { mutableStateOf(false) }; var useStock by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<FarmRecord?>(null) }; var toDelete by remember { mutableStateOf<FarmRecord?>(null) }
     val ctx = LocalContext.current
     var hint by remember { mutableStateOf(!AppSettings.todayHintSeen(ctx)) }
+    LaunchedEffect(openReminders) { if (openReminders) { sub = 2; onRemindersOpened() } }
     BackHandler(enabled = sub != 0) { sub = 0 }
     if (sub != 0) {
         Column { TextButton(onClick = { sub = 0 }) { Text("← " + stringResource(R.string.today_back)) }
-            if (sub == 1) Records(vm) else FarmManagement(vm, simple = true) }
+            when (sub) { 1 -> Records(vm); 3 -> Box(Modifier.verticalScroll(rememberScrollState())) { LivestockRegistry(vm) }; else -> FarmManagement(vm, simple = true) } }
         return
     }
     val act = acts.find { it.id == selAct } ?: acts.firstOrNull()
@@ -83,6 +85,10 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
                     Checkbox(checked = false, onCheckedChange = { vm.completeTask(t, true) })
                     Column { Text(t.title, fontWeight = FontWeight.SemiBold)
                         Text(stringResource(if (t.dueDate < start) R.string.today_overdue else R.string.today_due_today), style = MaterialTheme.typography.bodySmall) } } } } }
+        item { FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = { sub = 1 }) { Text(stringResource(R.string.today_all_records)) }
+            OutlinedButton(onClick = { sub = 2 }) { Text(stringResource(R.string.today_all_reminders)) }
+            if (acts.any { it.type == ActivityType.LIVESTOCK }) OutlinedButton(onClick = { sub = 3 }) { Text(stringResource(R.string.today_my_animals)) } } }
         if (act == null || batch == null) { item { EmptyState("🌱", stringResource(R.string.today_no_activity)) } }
         else {
             if (acts.size > 1) item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,19 +104,23 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
             item { Text(stringResource(R.string.today_add), style = MaterialTheme.typography.titleMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     QUICK_ACTIONS[act.type].orEmpty().forEach { q -> val t = templateById(q.templateId); if (t != null) Tile(q.emoji, t.label) { action = q } }
+                    if (stock.any { (it.activityId == null || it.activityId == act.id) && it.quantity > 0 }) Tile("📦", stringResource(R.string.today_use_stock)) { useStock = true }
                     Tile("➕", stringResource(R.string.today_more)) { editing = null; form = true } } }
             item { Text(stringResource(R.string.today_recent), style = MaterialTheme.typography.titleMedium) }
             items(list.sortedWith(RECORD_ORDER.reversed()).take(5)) { r -> ListItem(modifier = Modifier.clickable { editing = r; form = true },
                 leadingContent = { Text(kindEmoji(r.kind), fontSize = 24.sp) }, headlineContent = { Text(r.label) },
                 supportingContent = { Text(dfShort.format(Date(r.date)) + (if (r.quantity != 0.0) " · ${fmt(r.quantity)} ${r.unit}" else "") + (if (r.amountPesewas != 0L) " · ${money(r.amountPesewas)}" else "")) },
                 trailingContent = { TextButton(onClick = { toDelete = r }) { Text(stringResource(R.string.today_delete)) } }) }
-            item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { sub = 1 }) { Text(stringResource(R.string.today_all_records)) }
-                OutlinedButton(onClick = { sub = 2 }) { Text(stringResource(R.string.today_all_reminders)) } } }
         }
     }
     action?.let { a -> if (batch != null) QuickEntryDialog(a, batch.id, { action = null }) { vm.saveRecord(it); Toast.makeText(ctx, ctx.getString(R.string.today_saved), Toast.LENGTH_SHORT).show(); action = null } }
     if (form && act != null && batch != null) RecordDialog(act.type, editing?.batchId ?: batch.id, editing, { form = false }) { vm.saveRecord(it); form = false }
+    if (useStock && act != null) {
+        val choices = stock.filter { (it.activityId == null || it.activityId == act.id) && it.quantity > 0 }
+        UseStockDialog(choices, { useStock = false }) { item, qty, note ->
+            vm.adjustInventory(item, -qty, note.ifBlank { "Used on ${act.name}" }, act.id)
+            Toast.makeText(ctx, ctx.getString(R.string.today_saved), Toast.LENGTH_SHORT).show(); useStock = false }
+    }
     toDelete?.let { r -> AlertDialog(onDismissRequest = { toDelete = null }, title = { Text(stringResource(R.string.today_delete_q)) }, text = { Text(r.label) },
         confirmButton = { TextButton(onClick = { vm.deleteRecord(r); toDelete = null }) { Text(stringResource(R.string.today_delete)) } },
         dismissButton = { TextButton(onClick = { toDelete = null }) { Text(stringResource(R.string.today_cancel)) } }) }
@@ -141,5 +151,21 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
         confirmButton = { TextButton(enabled = qOk && aOk, onClick = {
             onSave(FarmRecord(batchId = batchId, kind = t.kind, templateId = t.id, label = t.label, amountPesewas = mv ?: 0L, quantity = qv ?: 0.0,
                 unit = t.unit, note = "", date = System.currentTimeMillis())) }) { Text(stringResource(R.string.today_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.today_cancel)) } })
+}
+
+/** Explicit choice of item and quantity: stock is never deducted automatically. Writes one tagged stock movement, nothing else. */
+@Composable fun UseStockDialog(items: List<InventoryItem>, onDismiss: () -> Unit, onSave: (InventoryItem, Double, String) -> Unit) {
+    var selected by remember { mutableStateOf(items.firstOrNull()?.id) }
+    var q by remember { mutableStateOf("") }; var note by remember { mutableStateOf("") }
+    val item = items.find { it.id == selected }; val qv = q.toDoubleOrNull()
+    val tooMuch = item != null && qv != null && qv > item.quantity
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("📦 " + stringResource(R.string.today_use_stock)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OptionPicker(item?.let { "${it.name} (${fmt(it.quantity)} ${it.unit})" } ?: "", items.map { Pair<Long?, String>(it.id, "${it.name} (${fmt(it.quantity)} ${it.unit})") }) { selected = it }
+            OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, isError = tooMuch, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                label = { Text(stringResource(R.string.today_qty) + (item?.unit?.let { " ($it)" } ?: "")) }, supportingText = { if (tooMuch) Text(stringResource(R.string.today_not_enough)) })
+            OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.today_use_note)) }) } },
+        confirmButton = { TextButton(enabled = item != null && canUseStock(item.quantity, qv), onClick = { onSave(item!!, qv!!, note.trim()) }) { Text(stringResource(R.string.today_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.today_cancel)) } })
 }

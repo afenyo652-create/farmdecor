@@ -4,6 +4,7 @@ import java.math.RoundingMode
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.TimeZone
 import java.util.Locale
 
 /** SET = a physical recount: the counted quantity replaces the running stock. */
@@ -22,8 +23,8 @@ private val BASE: Map<ActivityType, List<Template>> = mapOf(
         t("poultry_feed", "Feed purchase", EXP, "bags"), t("poultry_med", "Vaccine/medication", EXP), t("poultry_other", "Other expense", EXP),
         t("poultry_home", "Birds eaten/used at home", HOME, "birds", REM), t("poultry_eggs_home", "Eggs eaten at home", HOME, "eggs"), t("poultry_count", "Stock count (recount)", EVT, "birds", SETE)),
     ActivityType.CROPS to listOf(t("crop_land", "Land preparation", EXP), t("crop_seed", "Seeds/seedlings", EXP), t("crop_fert", "Fertiliser/chemicals", EXP),
-        t("crop_labour", "Labour", EXP), t("crop_plant", "Planting", EVT), t("crop_harvest", "Harvest", PRO, "kg"), t("crop_sold", "Produce sold", INC, "kg"), t("crop_home", "Harvest used at home", HOME, "kg")),
-    ActivityType.GARDEN to listOf(t("garden_seed", "Seeds/seedlings", EXP), t("garden_compost", "Compost/fertiliser", EXP), t("garden_plant", "Planting", EVT),
+        t("crop_labour", "Labour", EXP), t("crop_plant", "Planting (add cost if any)", EXP), t("crop_harvest", "Harvest", PRO, "kg"), t("crop_sold", "Produce sold", INC, "kg"), t("crop_home", "Harvest used at home", HOME, "kg")),
+    ActivityType.GARDEN to listOf(t("garden_seed", "Seeds/seedlings", EXP), t("garden_compost", "Compost/fertiliser", EXP), t("garden_plant", "Planting (add cost if any)", EXP),
         t("garden_harvest", "Harvest", PRO, "kg"), t("garden_sold", "Produce sold", INC, "kg"), t("garden_home", "Harvest used at home", HOME, "kg")),
     ActivityType.LIVESTOCK to listOf(t("live_bought", "Animals purchased/born", STK, "animals", ADD), t("live_died", "Animals died", EVT, "animals", REM, true),
         t("live_sold", "Animals sold", INC, "animals", REM), t("live_feed", "Feed", EXP), t("live_vet", "Veterinary", EXP), t("live_other", "Other expense", EXP),
@@ -116,3 +117,22 @@ fun fmt(d: Double) = when {
 fun plain(d: Double) = if (!d.isFinite()) "" else if (d % 1.0 == 0.0 && d >= Long.MIN_VALUE.toDouble() && d <= Long.MAX_VALUE.toDouble()) d.toLong().toString() else d.toString()
 
 fun ownLabour(r: List<FarmRecord>) = r.filter { it.templateId == "common_own_labour" }.sumOf { it.amountPesewas }
+
+/** True when an identical, unfinished task already exists. Stops double taps and repeated saves creating copies. */
+fun isDuplicateTask(existing: List<FarmTask>, t: FarmTask) = existing.any { !it.completed && it.title == t.title && it.dueDate == t.dueDate &&
+    it.category == t.category && it.activityId == t.activityId && it.productionUnitId == t.productionUnitId && it.repeatRule == t.repeatRule }
+
+/** Next whole hour from now: a sensible default time for a new task. */
+fun defaultDueMillis(now: Long = System.currentTimeMillis()): Long = Calendar.getInstance().apply {
+    timeInMillis = now; add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+fun hourOf(ms: Long) = Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.HOUR_OF_DAY)
+fun minuteOf(ms: Long) = Calendar.getInstance().apply { timeInMillis = ms }.get(Calendar.MINUTE)
+/** The date picker works in UTC midnight; these convert to and from the phone's local day, keeping the time of day. */
+fun localDateToPickerMillis(ms: Long): Long { val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { clear(); set(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)) }.timeInMillis }
+fun withPickedDate(due: Long, pickerUtcMillis: Long): Long { val u = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = pickerUtcMillis }
+    return Calendar.getInstance().apply { timeInMillis = due; set(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH)) }.timeInMillis }
+fun withPickedTime(due: Long, hour: Int, minute: Int): Long = Calendar.getInstance().apply { timeInMillis = due; set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+
+/** Stock can only be used up to what is on hand, and the amount must be a real positive number. */
+fun canUseStock(onHand: Double, qty: Double?) = qty != null && qty.isFinite() && qty > 0.0 && qty <= onHand

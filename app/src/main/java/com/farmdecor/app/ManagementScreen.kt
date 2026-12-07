@@ -126,6 +126,7 @@ private fun ProductionUnitsEditor(vm: FarmViewModel) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun TasksEditor(vm: FarmViewModel) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -133,7 +134,7 @@ private fun TasksEditor(vm: FarmViewModel) {
     val units by vm.units.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<FarmTask?>(null) }
-    val df = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
+    val df = remember { SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Tasks & crop calendar", style = MaterialTheme.typography.titleMedium)
@@ -147,7 +148,7 @@ private fun TasksEditor(vm: FarmViewModel) {
                     Checkbox(checked = task.completed, onCheckedChange = { vm.completeTask(task, it) })
                     Column(Modifier.weight(1f)) {
                         Text(task.title, style = MaterialTheme.typography.titleSmall)
-                        Text("${task.category} · ${df.format(Date(task.dueDate))}", style = MaterialTheme.typography.bodySmall)
+                        Text("${task.category} · ${df.format(Date(task.dueDate))}${if (task.reminderEnabled) "" else " · reminder off"}", style = MaterialTheme.typography.bodySmall)
                         val linked = acts.find { it.id == task.activityId }?.name
                         if (linked != null) Text(linked, style = MaterialTheme.typography.bodySmall)
                         if (task.repeatRule != "NONE") Text("Repeats ${task.repeatRule.lowercase()}", style = MaterialTheme.typography.bodySmall)
@@ -162,29 +163,45 @@ private fun TasksEditor(vm: FarmViewModel) {
     if (show) {
         val existing = editingTask
         var title by remember(existing) { mutableStateOf(existing?.title.orEmpty()) }; var category by remember(existing) { mutableStateOf(existing?.category ?: "General") }
-        var date by remember(existing) { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(existing?.dueDate ?: System.currentTimeMillis()))) }
+        var due by remember(existing) { mutableLongStateOf(existing?.dueDate ?: defaultDueMillis()) }; var reminderOn by remember(existing) { mutableStateOf(existing?.reminderEnabled ?: true) }
+        var showDate by remember { mutableStateOf(false) }; var showTime by remember { mutableStateOf(false) }; var saving by remember(existing, show) { mutableStateOf(false) }
         var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }; var selected by remember(existing) { mutableLongStateOf(existing?.activityId ?: 0L) }; var selectedUnit by remember(existing) { mutableLongStateOf(existing?.productionUnitId ?: 0L) }
         var menu by remember { mutableStateOf(false) }; var unitMenu by remember { mutableStateOf(false) }; var categoryMenu by remember { mutableStateOf(false) }; var repeatMenu by remember { mutableStateOf(false) }; var repeatRule by remember(existing) { mutableStateOf(existing?.repeatRule ?: "NONE") }
         val categories = listOf("General", "Land preparation", "Planting", "Watering / irrigation", "Fertilising", "Weeding", "Pest / disease check", "Vaccination", "Treatment", "Feeding", "Harvesting", "Maintenance")
+        if (showDate) { val ds = rememberDatePickerState(initialSelectedDateMillis = localDateToPickerMillis(due))
+            DatePickerDialog(onDismissRequest = { showDate = false }, confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { due = withPickedDate(due, it) }; showDate = false }) { Text("OK") } },
+                dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }) { DatePicker(state = ds) } }
+        if (showTime) { val ts = rememberTimePickerState(initialHour = hourOf(due), initialMinute = minuteOf(due), is24Hour = true)
+            AlertDialog(onDismissRequest = { showTime = false }, text = { TimePicker(state = ts) },
+                confirmButton = { TextButton(onClick = { due = withPickedTime(due, ts.hour, ts.minute); showTime = false }) { Text("OK") } },
+                dismissButton = { TextButton(onClick = { showTime = false }) { Text("Cancel") } }) }
         AlertDialog(onDismissRequest = { show = false; editingTask = null }, title = { Text(if (existing == null) "Schedule farm task" else "Edit farm task") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Task") }, singleLine = true)
                 Box { OutlinedButton(onClick = { categoryMenu = true }) { Text(category) }; DropdownMenu(categoryMenu, { categoryMenu = false }) { categories.forEach { c -> DropdownMenuItem(text = { Text(c) }, onClick = { category = c; categoryMenu = false }) } } }
-                OutlinedTextField(date, { date = it }, label = { Text("Due date (YYYY-MM-DD)") }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showDate = true }, modifier = Modifier.weight(1f)) { Text(SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()).format(Date(due))) }
+                    OutlinedButton(onClick = { showTime = true }) { Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(due))) } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Remind me"); Text("A notification when the task is due. It can arrive a few minutes late.", style = MaterialTheme.typography.bodySmall) }
+                    Switch(checked = reminderOn, onCheckedChange = { reminderOn = it }) }
                 if (acts.isNotEmpty()) Box { OutlinedButton(onClick = { menu = true }) { Text(acts.find { it.id == selected }?.name ?: "No linked activity") }; DropdownMenu(menu, { menu = false }) { DropdownMenuItem(text = { Text("No linked activity") }, onClick = { selected = 0L; selectedUnit = 0L; menu = false }); acts.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { selected = a.id; selectedUnit = 0L; menu = false }) } } }
                 Box { OutlinedButton(onClick = { repeatMenu = true }) { Text(if (repeatRule == "NONE") "Does not repeat" else "Repeats ${repeatRule.lowercase()}") }; DropdownMenu(repeatMenu, { repeatMenu = false }) { listOf("NONE", "DAILY", "WEEKLY", "MONTHLY").forEach { r -> DropdownMenuItem(text = { Text(if (r == "NONE") "Does not repeat" else "Every ${r.lowercase().replaceFirstChar { it.uppercase() }}") }, onClick = { repeatRule = r; repeatMenu = false }) } } }
                 val relatedUnits = units.filter { it.activityId == selected }
                 if (relatedUnits.isNotEmpty()) Box { OutlinedButton(onClick = { unitMenu = true }) { Text(relatedUnits.find { it.id == selectedUnit }?.name ?: "No production unit") }; DropdownMenu(unitMenu, { unitMenu = false }) { DropdownMenuItem(text = { Text("No production unit") }, onClick = { selectedUnit = 0L; unitMenu = false }); relatedUnits.forEach { u -> DropdownMenuItem(text = { Text(u.name) }, onClick = { selectedUnit = u.id; unitMenu = false }) } } }
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") })
-            } }, confirmButton = { TextButton(enabled = title.isNotBlank() && parseIsoDateAtNoon(date) != null, onClick = {
-                val millis = parseIsoDateAtNoon(date)!!
-                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = millis, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim()); if (existing == null) vm.addTask(task) else vm.updateTask(task); show = false; editingTask = null
+            } }, confirmButton = { TextButton(enabled = title.isNotBlank() && !saving, onClick = {
+                saving = true
+                val millis = due
+                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = millis, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim(), reminderEnabled = reminderOn); if (existing == null) vm.addTask(task) else vm.updateTask(task); show = false; editingTask = null
             }) { Text("Save task") } }, dismissButton = { TextButton(onClick = { show = false; editingTask = null }) { Text("Cancel") } })
     }
 }
 
 @Composable
 private fun InventoryEditor(vm: FarmViewModel) {
+    val acts by vm.activities.collectAsStateWithLifecycle()
+    val invUnits by vm.units.collectAsStateWithLifecycle()
     val items by vm.inventory.collectAsStateWithLifecycle()
     val archivedItems by vm.archivedInventory.collectAsStateWithLifecycle()
     val movements by vm.inventoryMovements.collectAsStateWithLifecycle()
@@ -242,7 +259,7 @@ private fun InventoryEditor(vm: FarmViewModel) {
                 if (entries.isEmpty()) Text("No stock movements recorded.")
                 entries.forEach { entry ->
                     Text("${entry.movementType.replace('_', ' ')} · ${entry.quantity} ${item.unit}", style = MaterialTheme.typography.bodyMedium)
-                    Text("${dateFormat.format(Date(entry.date))} · ${entry.reason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${dateFormat.format(Date(entry.date))} · ${entry.reason}${entry.activityId?.let { id -> acts.find { a -> a.id == id }?.name?.let { n -> " · $n" } }.orEmpty()}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } }, confirmButton = { TextButton(onClick = { historyFor = null }) { Text("Close") } })
     }
@@ -254,6 +271,8 @@ private fun InventoryEditor(vm: FarmViewModel) {
         var unit by remember(existing) { mutableStateOf(existing?.unit ?: "bags") }
         var reorder by remember(existing) { mutableStateOf(existing?.reorderLevel?.takeIf { it > 0 }?.toString().orEmpty()) }
         var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
+        var linkedActivity by remember(existing) { mutableStateOf(existing?.activityId) }
+        var linkedUnit by remember(existing) { mutableStateOf(existing?.productionUnitId) }
         var menu by remember { mutableStateOf(false) }
         AlertDialog(onDismissRequest = { adding = false; editing = null }, title = { Text(if (existing == null) "Add inventory item" else "Edit inventory item") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,9 +281,15 @@ private fun InventoryEditor(vm: FarmViewModel) {
                 OutlinedTextField(quantity, { quantity = it }, enabled = existing == null, label = { Text("${if (existing == null) "Opening" else "Current"} quantity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(unit, { unit = it }, label = { Text("Unit (bags, kg, litres, pieces)") })
                 OutlinedTextField(reorder, { reorder = it }, label = { Text("Low-stock alert level (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                Text("Used for (optional)", style = MaterialTheme.typography.labelMedium)
+                OptionPicker(acts.find { it.id == linkedActivity }?.name ?: "Any activity", listOf<Pair<Long?, String>>(null to "Any activity") + acts.map { Pair<Long?, String>(it.id, it.name) }) { id ->
+                    linkedActivity = id; if (invUnits.none { u -> u.id == linkedUnit && u.activityId == id }) linkedUnit = null }
+                val unitChoices = invUnits.filter { it.activityId == linkedActivity }
+                if (linkedActivity != null && unitChoices.isNotEmpty()) OptionPicker(unitChoices.find { it.id == linkedUnit }?.name ?: "Any production unit",
+                    listOf<Pair<Long?, String>>(null to "Any production unit") + unitChoices.map { Pair<Long?, String>(it.id, it.name) }) { linkedUnit = it }
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") })
             } }, confirmButton = { TextButton(enabled = name.isNotBlank() && quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true && unit.isNotBlank() && (reorder.isBlank() || reorder.toDoubleOrNull()?.let { it.isFinite() && it >= 0.0 } == true), onClick = {
-                val item = InventoryItem(id = existing?.id ?: 0, name = name.trim(), category = category, quantity = quantity.toDouble(), unit = unit.trim(), reorderLevel = reorder.toDoubleOrNull() ?: 0.0, activityId = existing?.activityId, productionUnitId = existing?.productionUnitId, notes = notes.trim())
+                val item = InventoryItem(id = existing?.id ?: 0, name = name.trim(), category = category, quantity = quantity.toDouble(), unit = unit.trim(), reorderLevel = reorder.toDoubleOrNull() ?: 0.0, activityId = linkedActivity, productionUnitId = linkedUnit, notes = notes.trim())
                 if (existing == null) vm.addInventory(item) else vm.updateInventory(item)
                 adding = false; editing = null
             }) { Text("Save") } }, dismissButton = { TextButton(onClick = { adding = false; editing = null }) { Text("Cancel") } })
@@ -273,6 +298,7 @@ private fun InventoryEditor(vm: FarmViewModel) {
         var amount by remember(item) { mutableStateOf("") }
         var direction by remember(item) { mutableStateOf("Stock received (+)") }
         var reason by remember(item) { mutableStateOf("") }
+        var useActivity by remember(item) { mutableStateOf(item.activityId) }
         var menu by remember { mutableStateOf(false) }
         val delta = amount.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { if (direction.startsWith("Stock used")) -it else it }
         AlertDialog(onDismissRequest = { adjusting = null }, title = { Text("Adjust ${item.name}") },
@@ -281,11 +307,13 @@ private fun InventoryEditor(vm: FarmViewModel) {
                 Box { OutlinedButton(onClick = { menu = true }) { Text(direction) }; DropdownMenu(menu, { menu = false }) {
                     listOf("Stock received (+)", "Stock used / lost (-)").forEach { choice -> DropdownMenuItem(text = { Text(choice) }, onClick = { direction = choice; menu = false }) }
                 } }
+                if (direction.startsWith("Stock used")) OptionPicker(acts.find { it.id == useActivity }?.name ?: "Not linked to an activity",
+                    listOf<Pair<Long?, String>>(null to "Not linked to an activity") + acts.map { Pair<Long?, String>(it.id, it.name) }) { useActivity = it }
                 OutlinedTextField(amount, { amount = it }, label = { Text("Quantity") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason (e.g. purchase, feeding, damage)") })
                 if (delta != null && item.quantity + delta < 0) Text("Adjustment exceeds available stock.", color = MaterialTheme.colorScheme.error)
             } }, confirmButton = { TextButton(enabled = delta != null && delta != 0.0 && item.quantity + delta >= 0 && reason.isNotBlank(), onClick = {
-                vm.adjustInventory(item, delta!!, reason); adjusting = null
+                val d = delta!!; vm.adjustInventory(item, d, reason, if (d < 0) useActivity else null); adjusting = null
             }) { Text("Save adjustment") } }, dismissButton = { TextButton(onClick = { adjusting = null }) { Text("Cancel") } })
     }
 }

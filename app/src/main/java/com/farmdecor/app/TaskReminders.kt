@@ -3,6 +3,8 @@ package com.farmdecor.app
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -31,7 +33,7 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
         val now = System.currentTimeMillis()
-        val horizon = now + TimeUnit.HOURS.toMillis(24)
+        val earliest = now - TimeUnit.HOURS.toMillis(24)
         val prefs = ctx.getSharedPreferences("task_reminder_state", Context.MODE_PRIVATE)
         val tasks = FarmDb.get(ctx).dao().tasksOnce()
         // Keep only deduplication markers for current, incomplete tasks. This removes
@@ -40,10 +42,10 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
         prefs.edit().apply {
             prefs.all.keys.filter { it !in activeReminderKeys }.forEach(::remove)
         }.apply()
-        tasks.filter { !it.completed && it.dueDate in now..horizon }.forEach { task ->
+        tasks.filter { !it.completed && it.reminderEnabled && it.dueDate in earliest..now }.forEach { task ->
             val key = "${task.id}_${task.dueDate}"
             if (!prefs.getBoolean(key, false)) {
-                val day = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(task.dueDate))
+                val day = SimpleDateFormat("EEE, d MMM · HH:mm", Locale.getDefault()).format(Date(task.dueDate))
                 val notification = NotificationCompat.Builder(ctx, channelId)
                     .setSmallIcon(R.drawable.ic_launcher)
                     .setContentTitle("Farm task due: ${task.title}")
@@ -51,6 +53,7 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
                     .setStyle(NotificationCompat.BigTextStyle().bigText("${task.title}\n${task.category} · $day"))
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .setAutoCancel(true)
+                    .setContentIntent(openTaskIntent(ctx, task.id))
                     .build()
                 // A tag preserves the full Long task ID; narrowing it to Int could collide.
                 manager.notify("farm_task_${task.id}", 0, notification)
@@ -65,4 +68,12 @@ class TaskReminderWorker(context: Context, params: WorkerParameters) : Coroutine
 fun scheduleTaskReminders(context: Context) {
     val request = PeriodicWorkRequestBuilder<TaskReminderWorker>(15, TimeUnit.MINUTES).build()
     WorkManager.getInstance(context).enqueueUniquePeriodicWork("farmdecor_task_reminders", ExistingPeriodicWorkPolicy.KEEP, request)
+}
+
+const val EXTRA_OPEN_TASK_ID = "open_task_id"
+
+/** Tapping a reminder opens Farm Decor on the reminders list instead of doing nothing. */
+fun openTaskIntent(ctx: Context, taskId: Long): PendingIntent {
+    val intent = Intent(ctx, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP; putExtra(EXTRA_OPEN_TASK_ID, taskId) }
+    return PendingIntent.getActivity(ctx, (taskId % Int.MAX_VALUE).toInt(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }

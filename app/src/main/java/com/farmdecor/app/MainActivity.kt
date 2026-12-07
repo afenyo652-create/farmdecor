@@ -22,14 +22,18 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    private val openTask = mutableStateOf<Long?>(null)
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         scheduleTaskReminders(this)
-        setContent { FarmTheme { FarmApp() } }
+        openTask.value = intent.taskIdOrNull()
+        setContent { FarmTheme { FarmApp(openTaskId = openTask.value, onOpenHandled = { openTask.value = null; intent.removeExtra(EXTRA_OPEN_TASK_ID) }) } }
     }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); setIntent(intent); openTask.value = intent.taskIdOrNull() }
 }
+private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OPEN_TASK_ID, -1L).takeIf { it > 0 }
 
-@Composable fun FarmApp(vm: FarmViewModel = viewModel()) {
+@Composable fun FarmApp(vm: FarmViewModel = viewModel(), openTaskId: Long? = null, onOpenHandled: () -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
@@ -48,11 +52,13 @@ class MainActivity : ComponentActivity() {
                 else listOf(Dest.TODAY, Dest.MY_FARM, Dest.WEATHER, Dest.GUIDE)
     var tab by remember { mutableStateOf(Dest.TODAY) }
     val dest = if (tab in items) tab else Dest.TODAY
+    var openReminders by remember { mutableStateOf(false) }
+    LaunchedEffect(openTaskId, onboarded) { if (openTaskId != null && onboarded) { tab = Dest.TODAY; openReminders = true; onOpenHandled() } }
     Scaffold(bottomBar = { FarmBottomBar(items, dest) { tab = it } }) { pad ->
         Box(Modifier.padding(pad).padding(16.dp)) {
             when (dest) {
                 Dest.MY_FARM -> MyFarm(vm, mode == UiMode.BUSINESS) { full -> val nm = if (full) UiMode.BUSINESS else UiMode.HOME; AppSettings.setMode(context, nm); mode = nm }
-                Dest.TODAY -> Today(vm)
+                Dest.TODAY -> Today(vm, openReminders) { openReminders = false }
                 Dest.MANAGE -> FarmManagement(vm)
                 Dest.WEATHER -> Weather(vm)
                 Dest.GUIDE -> Guide()
