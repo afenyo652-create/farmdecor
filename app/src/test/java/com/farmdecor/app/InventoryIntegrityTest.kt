@@ -43,6 +43,17 @@ class InventoryIntegrityTest {
         return requireNotNull(db.dao().inventoryItemOnce(id))
     }
 
+    @Test fun deathAndSaleEventsUpdateAnimalStatusInSameTransaction() = runBlocking {
+        val activityId = db.dao().insertActivity(FarmActivity(name = "Goats", type = ActivityType.LIVESTOCK))
+        val animalId = db.dao().insertAnimal(LivestockAnimal(activityId = activityId, tag = "G-002", species = "Goat"))
+        repository.addAnimalEvent(AnimalEvent(animalId = animalId, eventType = "Death", details = "Illness"))
+        assertEquals("Deceased", requireNotNull(db.dao().animalOnce(animalId)).status)
+        val saleId = db.dao().insertAnimal(LivestockAnimal(activityId = activityId, tag = "G-003", species = "Goat"))
+        repository.addAnimalEvent(AnimalEvent(animalId = saleId, eventType = "Sale", details = "Market"))
+        assertEquals("Sold", requireNotNull(db.dao().animalOnce(saleId)).status)
+        assertEquals(2, db.dao().animalEventsOnce().size)
+    }
+
     @Test fun livestockArchivePreservesAnimalAndEventHistoryAndCanBeRestored() = runBlocking {
         val activityId = db.dao().insertActivity(FarmActivity(name = "Goats", type = ActivityType.LIVESTOCK))
         val animalId = db.dao().insertAnimal(LivestockAnimal(activityId = activityId, tag = "G-001", species = "Goat"))
