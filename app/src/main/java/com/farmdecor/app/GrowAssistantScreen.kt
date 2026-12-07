@@ -296,7 +296,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                     if (match?.candidates.orEmpty().size > 1) {
                         Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
-                        match.candidates.drop(1).forEach { candidate ->
+                        match?.candidates.orEmpty().drop(1).forEach { candidate ->
                             Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
                         }
                     }
