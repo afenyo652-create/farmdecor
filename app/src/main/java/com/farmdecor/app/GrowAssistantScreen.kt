@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -105,7 +107,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     val cropGardenActivities = activities.filter { it.type == ActivityType.CROPS || it.type == ActivityType.GARDEN }
     val scope = rememberCoroutineScope()
     var cameraVisible by remember { mutableStateOf(false) }
-    var selectedPhoto by remember { mutableStateOf<Uri?>(null) }
+    var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var photoProcessing by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     var showSettingsPrompt by remember { mutableStateOf(false) }
@@ -168,15 +170,23 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             showSettingsPrompt = wasRequested && !canExplain
         }
     }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            photoProcessing = true
-            scope.launch {
-                selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
-                identification = null
-                identificationError = null
-                photoProcessing = false
-                if (selectedPhoto == null) permissionMessage = "We couldn't open that photo. Please choose another image."
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
+        if (uris.isNotEmpty()) {
+            val remaining = (5 - selectedPhotos.size).coerceAtLeast(0)
+            if (remaining == 0) {
+                permissionMessage = "You can submit up to five photos of the same plant."
+            } else {
+                photoProcessing = true
+                scope.launch {
+                    val prepared = uris.take(remaining).mapNotNull { uri ->
+                        runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    }
+                    selectedPhotos = selectedPhotos + prepared
+                    identification = null
+                    identificationError = null
+                    photoProcessing = false
+                    if (prepared.isEmpty()) permissionMessage = "We couldn't open those photos. Please choose another image."
+                }
             }
         }
     }
@@ -189,11 +199,12 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 cameraVisible = false
                 photoProcessing = true
                 scope.launch {
-                    selectedPhoto = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    val prepared = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    if (prepared != null) selectedPhotos = selectedPhotos + prepared
                     identification = null
                     identificationError = null
                     photoProcessing = false
-                    if (selectedPhoto == null) permissionMessage = "We couldn't process that photo. Please try again."
+                    if (prepared == null) permissionMessage = "We couldn't process that photo. Please try again."
                 }
             },
             onCancel = { cameraVisible = false }
@@ -229,11 +240,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             cameraPermission.launch(Manifest.permission.CAMERA)
                         }
                     }
-                ) { Text("Open camera") }
+                , enabled = selectedPhotos.size < 5
+                ) { Text(if (selectedPhotos.isEmpty()) "Open camera" else "Take another photo") }
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                ) { Text("Choose a photo") }
+                    onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = selectedPhotos.size < 5
+                ) { Text(if (selectedPhotos.isEmpty()) "Choose photo(s)" else "Choose more photos") }
             }
         }
 
@@ -256,16 +269,26 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             Text("Preparing photo…", style = MaterialTheme.typography.bodyMedium)
         }
 
-        selectedPhoto?.let { photo ->
+        if (selectedPhotos.isNotEmpty()) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Photo ready", style = MaterialTheme.typography.titleMedium)
-                    AsyncImage(
-                        model = photo,
-                        contentDescription = "Selected plant photograph",
-                        modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
-                    )
-                    Text("The photo is resized and prepared on this device before it is sent securely to Farm Decor's API.", style = MaterialTheme.typography.bodySmall)
+                    Text("Photos ready · ${selectedPhotos.size}/5", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        selectedPhotos.forEachIndexed { index, photo ->
+                            Column(Modifier.width(176.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AsyncImage(
+                                    model = photo,
+                                    contentDescription = "Plant photograph ${index + 1}",
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+                                )
+                                TextButton(onClick = {
+                                    selectedPhotos = selectedPhotos.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                    identification = null
+                                }) { Text("Remove photo") }
+                            }
+                        }
+                    }
+                    Text("Use up to five photos of the same plant, such as the whole plant, leaves, flowers or fruit. Photos are resized on this device before being sent securely to Farm Decor's API.", style = MaterialTheme.typography.bodySmall)
                     Button(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isIdentifying && !photoProcessing,
@@ -275,11 +298,14 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 identificationError = null
                                 identification = null
                                 try {
-                                    val bytes = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(photo)?.use { it.readBytes() }
-                                            ?: throw IllegalArgumentException("The selected photo could not be opened.")
+                                    val photos = selectedPhotos.toList()
+                                    val imageBytes = withContext(Dispatchers.IO) {
+                                        photos.map { photo ->
+                                            context.contentResolver.openInputStream(photo)?.use { it.readBytes() }
+                                                ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
+                                        }
                                     }
-                                    val response = GrowAssistantApi().identify(bytes)
+                                    val response = GrowAssistantApi().identify(imageBytes)
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
@@ -291,13 +317,20 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             }
                         }
                     ) { Text(if (isIdentifying) "Identifying…" else "Identify plant") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { selectedPhoto = null; identification = null }) { Text("Remove") }
-                        Button(onClick = {
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = selectedPhotos.size < 5,
+                        onClick = {
                             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                             if (granted) cameraVisible = true else cameraPermission.launch(Manifest.permission.CAMERA)
-                        }) { Text("Retake") }
-                    }
+                        }
+                    ) { Text("Take another photo") }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = selectedPhotos.size < 5,
+                        onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    ) { Text("Choose more photos") }
+                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null }) { Text("Clear photos") }
                 }
             }
         }
