@@ -638,7 +638,7 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("The selected file is not a supported image")
     val longest = maxOf(bounds.outWidth, bounds.outHeight)
     var sample = 1
-    while (longest / sample > 2000) sample *= 2
+    while (longest / sample > 4000) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw IllegalArgumentException("Photo could not be decoded")
@@ -652,11 +652,11 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     }
     val matrix = Matrix().apply { if (degrees != 0f) postRotate(degrees) }
     val rotated = if (degrees != 0f) Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) else decoded
-    val maxDimension = maxOf(rotated.width, rotated.height)
-    val scale = minOf(1f, 1600f / maxDimension.toFloat())
+    val shorterSide = minOf(rotated.width, rotated.height)
+    val scale = minOf(1f, 1280f / shorterSide.toFloat())
     val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true) else rotated
     val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-ready-${UUID.randomUUID()}.jpg")
-    val compressed = FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 86, output) }
+    val compressed = FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 90, output) }
     if (!compressed) { file.delete(); throw IllegalStateException("Photo compression failed") }
     if (outputBitmap !== rotated) outputBitmap.recycle()
     if (rotated !== decoded) rotated.recycle()
