@@ -2,13 +2,11 @@ package com.farmdecor.app
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
@@ -110,7 +107,6 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var photoProcessing by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
-    var showSettingsPrompt by remember { mutableStateOf(false) }
     var isIdentifying by remember { mutableStateOf(false) }
     var identification by remember { mutableStateOf<IdentifyResponseDto?>(null) }
     var identificationError by remember { mutableStateOf<String?>(null) }
@@ -160,20 +156,11 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     }
 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Android owns the permission experience. On denial, do not show a custom rationale
+        // or settings prompt; the user can retry or choose a photo from the system Photo Picker.
         if (granted) {
             permissionMessage = null
             cameraVisible = true
-        } else {
-            val wasRequested = context.getSharedPreferences("grow_assistant_permissions", Context.MODE_PRIVATE)
-                .getBoolean("camera_requested", false)
-            val activity = context.findActivity()
-            val canExplain = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA) } ?: true
-            permissionMessage = if (wasRequested && !canExplain) {
-                "Camera access is disabled for Farm Decor. You can enable it in Android app settings, or choose an existing photo instead."
-            } else {
-                "Camera permission is needed to take a plant photo. You can allow it now or choose an existing photo."
-            }
-            showSettingsPrompt = wasRequested && !canExplain
         }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
@@ -241,8 +228,6 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     onClick = {
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                         if (granted) cameraVisible = true else {
-                            context.getSharedPreferences("grow_assistant_permissions", Context.MODE_PRIVATE)
-                                .edit().putBoolean("camera_requested", true).apply()
                             cameraPermission.launch(Manifest.permission.CAMERA)
                         }
                     },
@@ -260,13 +245,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(message, style = MaterialTheme.typography.bodyMedium)
-                    if (showSettingsPrompt) {
-                        TextButton(onClick = {
-                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                            context.startActivity(intent)
-                        }) { Text("Open app settings") }
-                    }
-                    TextButton(onClick = { permissionMessage = null; showSettingsPrompt = false }) { Text("Dismiss") }
+                    TextButton(onClick = { permissionMessage = null }) { Text("Dismiss") }
                 }
             }
         }
