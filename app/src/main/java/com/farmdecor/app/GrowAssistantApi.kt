@@ -1,0 +1,180 @@
+package com.farmdecor.app
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MultipartBody
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Serializable
+data class PlantCandidateDto(
+    @SerialName("scientific_name") val scientificName: String? = null,
+    @SerialName("common_name") val commonName: String? = null,
+    val confidence: Double? = null
+)
+
+@Serializable
+data class PlantIdentificationDto(
+    @SerialName("scientific_name") val scientificName: String? = null,
+    @SerialName("common_name") val commonName: String? = null,
+    val confidence: Double? = null,
+    val candidates: List<PlantCandidateDto> = emptyList()
+)
+
+@Serializable
+data class FarmDecorPlantDto(
+    val id: Long,
+    val name: String,
+    @SerialName("guide_available") val guideAvailable: Boolean = false
+)
+
+@Serializable
+data class GuideSummaryDto(
+    val id: Long,
+    val title: String,
+    @SerialName("short_description") val shortDescription: String = "",
+    @SerialName("cover_photo_url") val coverPhotoUrl: String? = null
+)
+
+@Serializable
+data class IdentifyResponseDto(
+    val success: Boolean,
+    @SerialName("request_id") val requestId: String? = null,
+    val identification: PlantIdentificationDto? = null,
+    @SerialName("farm_decor_plant") val farmDecorPlant: FarmDecorPlantDto? = null,
+    val guides: List<GuideSummaryDto> = emptyList(),
+    val message: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class GuideCategoryDto(
+    val id: Long,
+    val name: String,
+    val slug: String
+)
+
+@Serializable
+data class GuideCategoriesResponseDto(
+    val success: Boolean,
+    val categories: List<GuideCategoryDto> = emptyList(),
+    val message: String? = null
+)
+
+@Serializable
+data class GuideSearchResponseDto(
+    val success: Boolean,
+    val guides: List<GuideSummaryDto> = emptyList(),
+    val message: String? = null
+)
+
+@Serializable
+data class GuideContentBlockDto(
+    val type: String,
+    val heading: String? = null,
+    val text: String? = null,
+    val items: List<String> = emptyList(),
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("video_url") val videoUrl: String? = null
+)
+
+@Serializable
+data class GuideDetailDto(
+    val id: Long,
+    val title: String,
+    @SerialName("short_description") val shortDescription: String = "",
+    val content: List<GuideContentBlockDto> = emptyList(),
+    @SerialName("updated_at") val updatedAt: String? = null
+)
+
+@Serializable
+data class GuideDetailResponseDto(
+    val success: Boolean,
+    val guide: GuideDetailDto? = null,
+    val message: String? = null
+)
+
+@Serializable
+private data class ApiErrorDto(
+    val message: String? = null,
+    val error: String? = null
+)
+
+class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
+
+/**
+ * All Grow Assistant traffic goes to Farm Decor's API. The app never calls Pl@ntNet directly.
+ * API keys and provider credentials remain on the server.
+ */
+class GrowAssistantApi(
+    private val baseUrl: String = BuildConfig.GROW_ASSISTANT_BASE_URL,
+    private val client: OkHttpClient = defaultClient
+) {
+    suspend fun identify(jpegBytes: ByteArray): IdentifyResponseDto = withContext(Dispatchers.IO) {
+        require(jpegBytes.isNotEmpty()) { "Choose a valid plant photo first." }
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("image", "plant.jpg", jpegBytes.toRequestBody("image/jpeg".toMediaType()))
+            .build()
+        executeJson(
+            Request.Builder().url(endpoint("grow/identify"))
+                .header("Accept", "application/json")
+                .post(multipart)
+                .build()
+        )
+    }
+
+    suspend fun fetchGuideCategories(): GuideCategoriesResponseDto = withContext(Dispatchers.IO) {
+        executeJson(Request.Builder().url(endpoint("guides/categories")).header("Accept", "application/json").get().build())
+    }
+
+    suspend fun searchGuides(query: String = ""): GuideSearchResponseDto = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
+        executeJson(Request.Builder().url(endpoint("guides/search") + if (query.isBlank()) "" else "?q=$encoded")
+            .header("Accept", "application/json").get().build())
+    }
+
+    suspend fun fetchGuide(guideId: Long): GuideDetailResponseDto = withContext(Dispatchers.IO) {
+        require(guideId > 0) { "Guide ID must be positive." }
+        executeJson(Request.Builder().url(endpoint("guides/$guideId")).header("Accept", "application/json").get().build())
+    }
+
+    private fun endpoint(path: String): String {
+        val normalized = baseUrl.trim()
+        require(normalized.startsWith("https://")) { "Grow Assistant requires a secure HTTPS API address." }
+        return normalized.trimEnd('/') + "/api-path-placeholder".removeSuffix("/api-path-placeholder") + "/" + path.trimStart('/')
+    }
+
+    private inline fun <reified T> executeJson(request: Request): T {
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val detail = runCatching { json.decodeFromString<ApiErrorDto>(body) }.getOrNull()
+                throw GrowAssistantApiException(
+                    detail?.message ?: detail?.error ?: "Farm Decor could not complete the request. Please try again.",
+                    response.code
+                )
+            }
+            if (body.isBlank()) throw GrowAssistantApiException("The Farm Decor server returned an empty response.", response.code)
+            return runCatching { json.decodeFromString<T>(body) }
+                .getOrElse { throw GrowAssistantApiException("The Farm Decor server returned an unexpected response.", response.code) }
+        }
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+        private val defaultClient = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .writeTimeout(35, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .build()
+    }
+}
