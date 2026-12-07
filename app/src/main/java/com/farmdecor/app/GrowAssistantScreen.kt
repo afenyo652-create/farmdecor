@@ -33,8 +33,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -216,9 +216,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Card(
+        FarmCard(
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Identify a plant", style = MaterialTheme.typography.titleLarge)
@@ -242,7 +242,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         }
 
         permissionMessage?.let { message ->
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(message, style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { permissionMessage = null }) { Text("Dismiss") }
@@ -255,7 +255,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         }
 
         if (selectedPhotos.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Photos ready · ${selectedPhotos.size}/5", style = MaterialTheme.typography.titleMedium)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -321,13 +321,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         }
 
         identificationError?.let { error ->
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Text(error, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)
             }
         }
 
         identification?.let { result ->
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Identification result", style = MaterialTheme.typography.titleLarge)
                     val match = result.identification
@@ -378,7 +378,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         guides.forEach { guide ->
-            Card(
+            FarmCard(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     if (guide.content.isNotBlank()) {
