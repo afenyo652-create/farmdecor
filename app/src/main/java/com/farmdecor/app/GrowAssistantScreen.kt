@@ -239,8 +239,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 .edit().putBoolean("camera_requested", true).apply()
                             cameraPermission.launch(Manifest.permission.CAMERA)
                         }
-                    }
-                , enabled = selectedPhotos.size < 5
+                    },
+                    enabled = selectedPhotos.size < 5
                 ) { Text(if (selectedPhotos.isEmpty()) "Open camera" else "Take another photo") }
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
