@@ -364,11 +364,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
                         }
                     }
-                    result.farmDecorPlant?.let { plant ->
+                    if (result.farmDecorPlant != null) {
                         Text(
-                            if (plant.guideAvailable) "Farm Decor has growing guidance for this plant." else "This plant is identified, but a Farm Decor guide is not available yet.",
+                            if (result.farmDecorPlant.guideAvailable) "Farm Decor has growing guidance for this plant." else "This plant is identified, but a Farm Decor guide is not available yet.",
                             style = MaterialTheme.typography.bodySmall
                         )
+                    } else {
+                        Text("No exact Farm Decor catalogue match was found. You can still add the identified plant to My Farm.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val plantName = result.farmDecorPlant?.name ?: match?.commonName ?: match?.scientificName
+                    if (!plantName.isNullOrBlank()) {
                         Button(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
@@ -378,7 +383,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 showAddToFarm = true
                             }
                         ) { Text("Add to My Farm") }
-                    } ?: Text("No exact Farm Decor catalogue match was found. The identification is shown without forcing a catalogue match.", style = MaterialTheme.typography.bodySmall)
+                    }
                     result.guides.forEach { guide ->
                         Text("• ${guide.title}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -448,11 +453,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     }
 
     if (showAddToFarm) {
-        val plant = identification?.farmDecorPlant
-        if (plant != null) {
+        val plantName = identification?.farmDecorPlant?.name
+            ?: identification?.identification?.commonName
+            ?: identification?.identification?.scientificName
+        if (!plantName.isNullOrBlank()) {
             AlertDialog(
                 onDismissRequest = { showAddToFarm = false },
-                title = { Text("Add ${plant.name} to My Farm") },
+                title = { Text("Add $plantName to My Farm") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Choose an existing Crops or Garden activity, or create a new one.")
@@ -485,11 +492,11 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 confirmButton = {
                     TextButton(onClick = {
                         vm.addIdentifiedPlantToFarm(
-                            plantName = plant.name,
+                            plantName = plantName,
                             existingActivityId = selectedActivityId,
                             newActivityType = newActivityType,
                             onDone = {
-                                farmSaveMessage = "${plant.name} was added to My Farm."
+                                farmSaveMessage = "$plantName was added to My Farm."
                                 showAddToFarm = false
                             },
                             onError = { error ->
