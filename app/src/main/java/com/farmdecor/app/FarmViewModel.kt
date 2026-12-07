@@ -451,8 +451,8 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
     fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t); refreshTaskReminders(getApplication()) }
     fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
-    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); refreshTaskReminders(getApplication()) }
-    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); refreshTaskReminders(getApplication()) }
+    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
+    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); if (completed) cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
