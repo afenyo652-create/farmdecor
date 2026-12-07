@@ -124,6 +124,10 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     val openedGuide = guides.firstOrNull { it.guideId == openedGuideId }
 
     LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val photoCache = File(context.cacheDir, "grow-assistant")
+            photoCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
+        }
         if (guideDao.count() == 0) {
             guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
                 GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
@@ -575,6 +579,7 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         ?: throw IllegalArgumentException("Photo could not be opened")
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("The selected file is not a supported image")
     val longest = maxOf(bounds.outWidth, bounds.outHeight)
     var sample = 1
     while (longest / sample > 2000) sample *= 2
@@ -595,7 +600,8 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     val scale = minOf(1f, 1600f / maxDimension.toFloat())
     val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true) else rotated
     val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-ready-${UUID.randomUUID()}.jpg")
-    FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 86, output) }
+    val compressed = FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 86, output) }
+    if (!compressed) { file.delete(); throw IllegalStateException("Photo compression failed") }
     if (outputBitmap !== rotated) outputBitmap.recycle()
     if (rotated !== decoded) rotated.recycle()
     decoded.recycle()
