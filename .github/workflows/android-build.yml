@@ -45,7 +45,7 @@ jobs:
         with:
           name: farmdecor-room-schema
           path: app/schemas/**/*.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload debug APK
