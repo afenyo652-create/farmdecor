@@ -60,6 +60,32 @@ class InventoryIntegrityTest {
         assertEquals("Vaccination", db.dao().animalEventsOnce().single().eventType)
     }
 
+    @Test fun taskEditCannotCreateDuplicateAndKeepsOriginalRows() = runBlocking {
+        val firstId = db.dao().insertTask(FarmTask(title = "Water", category = "General", dueDate = 1000))
+        val secondId = db.dao().insertTask(FarmTask(title = "Feed", category = "General", dueDate = 2000))
+        val second = requireNotNull(db.dao().tasksOnce().first { it.id == secondId })
+        val result = runCatching { repository.updateTask(second.copy(title = "Water", dueDate = 1000)) }
+        assertTrue(result.isFailure)
+        assertEquals(2, db.dao().tasksOnce().size)
+        assertEquals("Water", db.dao().tasksOnce().first { it.id == firstId }.title)
+        assertEquals("Feed", db.dao().tasksOnce().first { it.id == secondId }.title)
+    }
+
+    @Test fun archivedLivestockAndItsHistorySurviveBackupRestore() = runBlocking {
+        val backup = createFullBackup(
+            profile = null,
+            activities = listOf(FarmActivity(id = 5, name = "Goats", type = ActivityType.LIVESTOCK)),
+            batches = emptyList(), records = emptyList(), units = emptyList(), tasks = emptyList(),
+            inventory = emptyList(), movements = emptyList(),
+            animals = listOf(LivestockAnimal(id = 9, activityId = 5, tag = "G-009", species = "Goat", isArchived = true)),
+            animalEvents = listOf(AnimalEvent(animalId = 9, eventType = "Vaccination", details = "PPR"))
+        )
+        repository.importFullBackup(backup)
+        assertTrue(db.dao().animals().first().isEmpty())
+        assertEquals(1, db.dao().archivedAnimals().first().size)
+        assertEquals("Vaccination", db.dao().animalEventsOnce().single().eventType)
+    }
+
     @Test fun openingBalanceIsRecordedInMovementLedger() = runBlocking {
         val item = newItem(12.5)
         val movements = db.dao().inventoryMovementsOnce()
