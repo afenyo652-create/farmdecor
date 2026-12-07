@@ -181,7 +181,7 @@ fun GrowAssistantScreen() {
                 ) { Text("Open camera") }
                 OutlinedButton(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = { photoPicker.launch(ActivityResultContracts.PickVisualMedia.ImageOnly) }
+                    onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                 ) { Text("Choose a photo") }
             }
         }
@@ -298,7 +298,7 @@ private fun PlantCameraCapture(onPhotoCaptured: (Uri) -> Unit, onCancel: () -> U
                 enabled = !isTakingPhoto,
                 onClick = {
                     isTakingPhoto = true
-                    val file = File(context.cacheDir, "grow-${UUID.randomUUID()}.jpg")
+                    val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-${UUID.randomUUID()}.jpg")
                     val options = OutputFileOptions.Builder(file).build()
                     imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
                         override fun onImageSaved(output: ImageCapture.OutputFileResults) {
@@ -340,7 +340,7 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     val maxDimension = maxOf(rotated.width, rotated.height)
     val scale = minOf(1f, 1600f / maxDimension.toFloat())
     val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true) else rotated
-    val file = File(context.cacheDir, "grow-ready-${UUID.randomUUID()}.jpg")
+    val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-ready-${UUID.randomUUID()}.jpg")
     FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 86, output) }
     if (outputBitmap !== rotated) outputBitmap.recycle()
     if (rotated !== decoded) rotated.recycle()
