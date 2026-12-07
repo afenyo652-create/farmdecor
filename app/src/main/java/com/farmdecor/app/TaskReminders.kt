@@ -28,7 +28,8 @@ private const val TASK_ID_INPUT = "task_id"
 private const val TASK_REMINDER_STATE = "task_reminder_state"
 
 class TaskReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try {
+    override suspend fun doWork(): Result {
+        return try {
         val ctx = applicationContext
         val taskId = inputData.getLong(TASK_ID_INPUT, -1L)
         if (taskId <= 0L) return Result.success()
