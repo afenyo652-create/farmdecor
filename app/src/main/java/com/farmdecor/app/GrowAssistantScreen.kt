@@ -655,12 +655,3 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     decoded.recycle()
     FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 }
-
-private fun Context.findActivity(): android.app.Activity? {
-    var current = this
-    while (current is android.content.ContextWrapper) {
-        if (current is android.app.Activity) return current
-        current = current.baseContext
-    }
-    return null
-}
