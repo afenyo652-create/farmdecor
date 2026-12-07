@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -445,6 +447,7 @@ class FarmRepository(private val db: FarmDb) {
 
 class FarmViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = FarmRepository(FarmDb.get(app))
+    private val addIdentifiedPlantMutex = Mutex()
     private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.state() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val productionLogs = repo.productionLogs.state()
     val parties = repo.parties.state()
@@ -501,9 +504,17 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
         onDone: () -> Unit,
         onError: (String) -> Unit
     ) = viewModelScope.launch {
-        runCatching { repo.addIdentifiedPlantToFarm(plantName, existingActivityId, newActivityType) }
-            .onSuccess { onDone() }
-            .onFailure { onError(it.message ?: "The plant could not be added to My Farm.") }
+        if (!addIdentifiedPlantMutex.tryLock()) {
+            onError("A plant is already being added. Please wait for it to finish.")
+            return@launch
+        }
+        try {
+            runCatching { repo.addIdentifiedPlantToFarm(plantName, existingActivityId, newActivityType) }
+                .onSuccess { onDone() }
+                .onFailure { onError(it.message ?: "The plant could not be added to My Farm.") }
+        } finally {
+            addIdentifiedPlantMutex.unlock()
+        }
     }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
     fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
