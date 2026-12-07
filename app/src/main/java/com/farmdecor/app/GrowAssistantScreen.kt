@@ -171,14 +171,24 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             } else {
                 photoProcessing = true
                 scope.launch {
-                    val prepared = uris.take(remaining).mapNotNull { uri ->
-                        runCatching { compressGrowPhoto(context, uri) }.getOrNull()
+                    val prepared = mutableListOf<Uri>()
+                    var failedCount = 0
+                    uris.take(remaining).forEach { uri ->
+                        try {
+                            prepared += compressGrowPhoto(context, uri)
+                        } catch (_: Exception) {
+                            failedCount++
+                        }
                     }
                     selectedPhotos = selectedPhotos + prepared
                     identification = null
                     identificationError = null
                     photoProcessing = false
-                    if (prepared.isEmpty()) permissionMessage = "We couldn't open those photos. Please choose another image."
+                    permissionMessage = when {
+                        prepared.isEmpty() -> "We couldn't prepare any of those photos. Please choose another image."
+                        failedCount > 0 -> "${failedCount} photo(s) could not be prepared and were not added. ${prepared.size} photo(s) are ready."
+                        else -> null
+                    }
                 }
             }
         }
@@ -192,12 +202,17 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 cameraVisible = false
                 photoProcessing = true
                 scope.launch {
-                    val prepared = runCatching { compressGrowPhoto(context, uri) }.getOrNull()
-                    if (prepared != null) selectedPhotos = selectedPhotos + prepared
-                    identification = null
-                    identificationError = null
-                    photoProcessing = false
-                    if (prepared == null) permissionMessage = "We couldn't process that photo. Please try again."
+                    try {
+                        val prepared = compressGrowPhoto(context, uri)
+                        selectedPhotos = selectedPhotos + prepared
+                        permissionMessage = null
+                    } catch (_: Exception) {
+                        permissionMessage = "We couldn't process that photo. It was not added; please try again."
+                    } finally {
+                        identification = null
+                        identificationError = null
+                        photoProcessing = false
+                    }
                 }
             },
             onCancel = { cameraVisible = false }
@@ -622,36 +637,91 @@ private fun PlantCameraCapture(onPhotoCaptured: (Uri) -> Unit, onCancel: () -> U
     }
 }
 
+internal fun growPhotoOrientationMatrix(orientation: Int): Matrix? = when (orientation) {
+    ExifInterface.ORIENTATION_NORMAL, ExifInterface.ORIENTATION_UNDEFINED -> null
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { setScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { setRotate(180f) }
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { setRotate(180f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_TRANSPOSE -> Matrix().apply { setRotate(90f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { setRotate(90f) }
+    ExifInterface.ORIENTATION_TRANSVERSE -> Matrix().apply { setRotate(-90f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { setRotate(-90f) }
+    else -> null
+}
+
 private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         ?: throw IllegalArgumentException("Photo could not be opened")
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("The selected file is not a supported image")
-    val longest = maxOf(bounds.outWidth, bounds.outHeight)
-    var sample = 1
-    while (longest / sample > 4000) sample *= 2
-    val options = BitmapFactory.Options().apply { inSampleSize = sample }
-    val decoded = resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw IllegalArgumentException("Photo could not be decoded")
-    val orientation = resolver.openInputStream(source)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
-        ?: ExifInterface.ORIENTATION_NORMAL
-    val degrees = when (orientation) {
-        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
+    val sourceWidth = bounds.outWidth
+    val sourceHeight = bounds.outHeight
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+        throw IllegalArgumentException("The selected file is not a supported image")
     }
-    val matrix = Matrix().apply { if (degrees != 0f) postRotate(degrees) }
-    val rotated = if (degrees != 0f) Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true) else decoded
-    val shorterSide = minOf(rotated.width, rotated.height)
-    val scale = minOf(1f, 1280f / shorterSide.toFloat())
-    val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * scale).toInt(), (rotated.height * scale).toInt(), true) else rotated
-    val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-ready-${UUID.randomUUID()}.jpg")
-    val compressed = FileOutputStream(file).use { output -> outputBitmap.compress(Bitmap.CompressFormat.JPEG, 90, output) }
-    if (!compressed) { file.delete(); throw IllegalStateException("Photo compression failed") }
-    if (outputBitmap !== rotated) outputBitmap.recycle()
-    if (rotated !== decoded) rotated.recycle()
-    decoded.recycle()
-    FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    val orientation = resolver.openInputStream(source)?.use {
+        ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } ?: ExifInterface.ORIENTATION_NORMAL
+
+    val sourcePixels = sourceWidth.toLong() * sourceHeight.toLong()
+    var sample = 1
+    while (
+        maxOf(sourceWidth, sourceHeight) / sample > 3072 ||
+        sourcePixels / (sample.toLong() * sample.toLong()) > 8_000_000L
+    ) {
+        sample *= 2
+    }
+
+    val decoded = resolver.openInputStream(source)?.use { input ->
+        BitmapFactory.decodeStream(
+            input,
+            null,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+    } ?: throw IllegalArgumentException("Photo could not be decoded")
+
+    var transformed: Bitmap? = null
+    var resized: Bitmap? = null
+    try {
+        val matrix = growPhotoOrientationMatrix(orientation)
+        transformed = if (matrix != null) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        } else {
+            decoded
+        }
+
+        val longEdge = maxOf(transformed.width, transformed.height)
+        val scale = minOf(1f, 2048f / longEdge.toFloat())
+        resized = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                transformed,
+                maxOf(1, (transformed.width * scale).toInt()),
+                maxOf(1, (transformed.height * scale).toInt()),
+                true
+            )
+        } else {
+            transformed
+        }
+
+        val outputFile = File(
+            File(context.cacheDir, "grow-assistant").apply { mkdirs() },
+            "grow-ready-\${UUID.randomUUID()}.jpg"
+        )
+        val compressed = FileOutputStream(outputFile).use { output ->
+            resized.compress(Bitmap.CompressFormat.JPEG, 92, output)
+        }
+        if (!compressed) {
+            outputFile.delete()
+            throw IllegalStateException("Photo compression failed")
+        }
+        FileProvider.getUriForFile(context, "\${context.packageName}.fileprovider", outputFile)
+    } finally {
+        if (resized != null && resized !== transformed && resized !== decoded) resized.recycle()
+        if (transformed != null && transformed !== decoded) transformed.recycle()
+        decoded.recycle()
+    }
 }
