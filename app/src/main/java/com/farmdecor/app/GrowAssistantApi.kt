@@ -122,16 +122,23 @@ class GrowAssistantApi(
     private val baseUrl: String = BuildConfig.GROW_ASSISTANT_BASE_URL,
     private val client: OkHttpClient = defaultClient
 ) {
-    suspend fun identify(jpegBytes: ByteArray): IdentifyResponseDto = withContext(Dispatchers.IO) {
-        require(jpegBytes.isNotEmpty()) { "Choose a valid plant photo first." }
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("image", "plant.jpg", jpegBytes.toRequestBody("image/jpeg".toMediaType()))
-            .build()
+    suspend fun identify(jpegBytes: ByteArray): IdentifyResponseDto = identify(listOf(jpegBytes))
+
+    suspend fun identify(images: List<ByteArray>): IdentifyResponseDto = withContext(Dispatchers.IO) {
+        require(images.isNotEmpty() && images.size <= 5) { "Choose between one and five plant photos." }
+        require(images.all { it.isNotEmpty() }) { "One of the selected plant photos is empty." }
+        val multipartBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
+        images.forEachIndexed { index, bytes ->
+            multipartBuilder.addFormDataPart(
+                "images[]",
+                "plant-${index + 1}.jpg",
+                bytes.toRequestBody("image/jpeg".toMediaType())
+            )
+        }
         executeJson(
             Request.Builder().url(endpoint("grow/identify"))
                 .header("Accept", "application/json")
-                .post(multipart)
+                .post(multipartBuilder.build())
                 .build()
         )
     }
