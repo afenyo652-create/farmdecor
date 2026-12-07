@@ -87,8 +87,6 @@ suspend fun refreshTaskReminders(context: Context) {
     val ctx = context.applicationContext
     val work = WorkManager.getInstance(ctx)
     work.cancelUniqueWork("farmdecor_task_reminders")
-    work.cancelAllWorkByTag(TASK_REMINDER_TAG)
-
     val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val now = System.currentTimeMillis()
     val tasks = FarmDb.get(ctx).dao().tasksOnce()
@@ -108,6 +106,13 @@ suspend fun refreshTaskReminders(context: Context) {
 
     tasks.filter { !it.completed && it.reminderEnabled && it.dueDate >= now - TimeUnit.HOURS.toMillis(24) }
         .forEach { scheduleTaskReminder(ctx, it) }
+    tasks.filter { it.completed || !it.reminderEnabled }.forEach { cancelTaskReminder(ctx, it.id) }
+}
+
+fun cancelTaskReminder(context: Context, taskId: Long) {
+    if (taskId <= 0L) return
+    WorkManager.getInstance(context).cancelUniqueWork(TASK_REMINDER_PREFIX + taskId)
+    (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel("farm_task_$taskId", 0)
 }
 
 private fun scheduleTaskReminder(context: Context, task: FarmTask) {
