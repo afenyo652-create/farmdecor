@@ -119,7 +119,7 @@ fun plain(d: Double) = if (!d.isFinite()) "" else if (d % 1.0 == 0.0 && d >= Lon
 fun ownLabour(r: List<FarmRecord>) = r.filter { it.templateId == "common_own_labour" }.sumOf { it.amountPesewas }
 
 /** True when an identical, unfinished task already exists. Stops double taps and repeated saves creating copies. */
-fun isDuplicateTask(existing: List<FarmTask>, t: FarmTask) = existing.any { it.id != t.id && !it.completed && it.title == t.title && it.dueDate == t.dueDate &&
+fun isDuplicateTask(existing: List<FarmTask>, t: FarmTask) = existing.any { (t.id == 0L || it.id != t.id) && !it.completed && it.title == t.title && it.dueDate == t.dueDate &&
     it.category == t.category && it.activityId == t.activityId && it.productionUnitId == t.productionUnitId && it.repeatRule == t.repeatRule }
 
 /** Next whole hour from now: a sensible default time for a new task. */
