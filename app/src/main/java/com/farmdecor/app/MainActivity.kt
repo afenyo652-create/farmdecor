@@ -20,12 +20,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val openTask = mutableStateOf<Long?>(null)
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        scheduleTaskReminders(this)
+        lifecycleScope.launch { refreshTaskReminders(this@MainActivity) }
         openTask.value = intent.taskIdOrNull()
         setContent { FarmTheme { FarmApp(openTaskId = openTask.value, onOpenHandled = { openTask.value = null; intent.removeExtra(EXTRA_OPEN_TASK_ID) }) } }
     }
