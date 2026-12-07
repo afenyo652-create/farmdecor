@@ -11,6 +11,8 @@ class TaskAndPlantingTest {
         assertFalse(isDuplicateTask(listOf(task()), task(due = 2000))); assertFalse(isDuplicateTask(listOf(task()), task(title = "Feed")))
     }
     @Test fun finishedTaskDoesNotBlockANewOne() { assertFalse(isDuplicateTask(listOf(task(done = true)), task())) }
+    @Test fun editingTheSameTaskDoesNotCountItselfAsDuplicate() { val existing = task().copy(id = 42); assertFalse(isDuplicateTask(listOf(existing), existing.copy(title = "Water the field"))) }
+    @Test fun editingOneTaskCannotDuplicateAnotherOpenTask() { val first = task().copy(id = 1); val second = task(due = 2000, title = "Feed").copy(id = 2); assertTrue(isDuplicateTask(listOf(first, second), second.copy(title = first.title, dueDate = first.dueDate))) }
 
     @Test fun plantingCostNowCountsAsSpending() {
         assertEquals(RecordKind.EXPENSE, templateById("crop_plant")!!.kind); assertEquals(RecordKind.EXPENSE, templateById("garden_plant")!!.kind)
