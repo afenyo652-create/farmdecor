@@ -227,8 +227,13 @@ class GrowAssistantApi(
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { json.decodeFromString<ApiErrorDto>(body) }.getOrNull()
+                val nestedMessage = when (val error = detail?.error) {
+                    is JsonObject -> error["message"]?.jsonPrimitive?.contentOrNull
+                    is JsonPrimitive -> error.contentOrNull
+                    else -> null
+                }
                 throw GrowAssistantApiException(
-                    detail?.message ?: detail?.error ?: "Farm Decor could not complete the request. Please try again.",
+                    detail?.message ?: nestedMessage ?: "Farm Decor could not complete the request. Please try again.",
                     response.code
                 )
             }
