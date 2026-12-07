@@ -308,7 +308,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                             } ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
                                         }
                                     }
-                                    val response = GrowAssistantApi().identify(imageBytes)
+                                    val response = GrowAssistantApi().identify(context, imageBytes)
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
