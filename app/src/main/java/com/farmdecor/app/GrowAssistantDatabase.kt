@@ -53,10 +53,10 @@ interface GrowGuideDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertFallbackGuides(guides: List<GrowGuideEntity>)
 
-    @Query("UPDATE grow_guides SET isBookmarked = :bookmarked WHERE guideId = :guideId")
+    @Query("UPDATE grow_guides SET isBookmarked = :bookmarked, content = CASE WHEN :bookmarked = 0 AND isSavedOffline = 0 AND guideId LIKE 'server-%' THEN '' ELSE content END WHERE guideId = :guideId")
     suspend fun setBookmarked(guideId: String, bookmarked: Boolean)
 
-    @Query("UPDATE grow_guides SET isSavedOffline = :saved WHERE guideId = :guideId")
+    @Query("UPDATE grow_guides SET isSavedOffline = :saved, content = CASE WHEN :saved = 0 AND isBookmarked = 0 AND guideId LIKE 'server-%' THEN '' ELSE content END WHERE guideId = :guideId")
     suspend fun setSavedOffline(guideId: String, saved: Boolean)
 }
 
