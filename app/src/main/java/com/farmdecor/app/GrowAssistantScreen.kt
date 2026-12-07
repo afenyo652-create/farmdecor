@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,7 +103,18 @@ fun GrowAssistantScreen() {
     var photoProcessing by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     var showSettingsPrompt by remember { mutableStateOf(false) }
-    var openedGuide by remember { mutableStateOf<OfflineGuide?>(null) }
+    val guideDao = remember { GrowAssistantDb.get(context).guides() }
+    val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
+    var openedGuideId by remember { mutableStateOf<String?>(null) }
+    val openedGuide = guides.firstOrNull { it.guideId == openedGuideId }
+
+    LaunchedEffect(Unit) {
+        if (guideDao.count() == 0) {
+            guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
+                GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
+            })
+        }
+    }
 
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -232,15 +244,19 @@ fun GrowAssistantScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        OFFLINE_GUIDES.forEach { guide ->
+        guides.forEach { guide ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { openedGuide = guide }
+                onClick = { openedGuideId = guide.guideId }
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(guide.title, style = MaterialTheme.typography.titleMedium)
                     Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
-                    Text("Read guide", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        listOfNotNull(if (guide.isBookmarked) "Bookmarked" else null, if (guide.isSavedOffline) "Available offline" else null).joinToString(" · ").ifBlank { "Read guide" },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
                 }
             }
         }
@@ -249,10 +265,20 @@ fun GrowAssistantScreen() {
 
     openedGuide?.let { guide ->
         AlertDialog(
-            onDismissRequest = { openedGuide = null },
+            onDismissRequest = { openedGuideId = null },
             title = { Text(guide.title) },
             text = { Text(guide.content) },
-            confirmButton = { TextButton(onClick = { openedGuide = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { openedGuideId = null }) { Text("Close") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { scope.launch { guideDao.setBookmarked(guide.guideId, !guide.isBookmarked) } }) {
+                        Text(if (guide.isBookmarked) "Remove bookmark" else "Bookmark")
+                    }
+                    TextButton(onClick = { scope.launch { guideDao.setSavedOffline(guide.guideId, !guide.isSavedOffline) } }) {
+                        Text(if (guide.isSavedOffline) "Remove offline copy" else "Save offline")
+                    }
+                }
+            }
         )
     }
 }
