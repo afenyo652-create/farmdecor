@@ -10,6 +10,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MultipartBody
 import java.net.URLEncoder
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,6 +112,29 @@ private data class ApiErrorDto(
 
 class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
+internal const val MAX_GROW_IMAGE_BYTES = 9 * 1024 * 1024
+internal const val MAX_GROW_REQUEST_BYTES = 45 * 1024 * 1024
+
+/** Reads an image stream with a hard limit so oversized content cannot exhaust app memory. */
+internal fun readBoundedGrowPhoto(input: InputStream, maxBytes: Int = MAX_GROW_IMAGE_BYTES): ByteArray {
+    require(maxBytes > 0) { "The photo size limit must be positive." }
+    val output = ByteArrayOutputStream(minOf(maxBytes, 64 * 1024))
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count == 0) continue
+        if (total > maxBytes - count) {
+            throw IllegalArgumentException("A photo is too large to upload. Please choose a smaller image.")
+        }
+        output.write(buffer, 0, count)
+        total += count
+    }
+    if (total == 0) throw IllegalArgumentException("One of the selected plant photos is empty.")
+    return output.toByteArray()
+}
+
 object GrowAssistantJson {
     val instance = Json { ignoreUnknownKeys = true }
 }
@@ -127,7 +152,8 @@ class GrowAssistantApi(
     suspend fun identify(images: List<ByteArray>): IdentifyResponseDto = withContext(Dispatchers.IO) {
         require(images.isNotEmpty() && images.size <= 5) { "Choose between one and five plant photos." }
         require(images.all { it.isNotEmpty() }) { "One of the selected plant photos is empty." }
-        require(images.sumOf { it.size.toLong() } <= 45L * 1024 * 1024) { "The selected photos are too large. Choose fewer or smaller images." }
+        require(images.all { it.size <= MAX_GROW_IMAGE_BYTES }) { "A photo is too large to upload. Please choose a smaller image." }
+        require(images.sumOf { it.size.toLong() } <= MAX_GROW_REQUEST_BYTES) { "The selected photos are too large. Choose fewer or smaller images." }
         val multipartBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
         images.forEachIndexed { index, bytes ->
             multipartBuilder.addFormDataPart(
