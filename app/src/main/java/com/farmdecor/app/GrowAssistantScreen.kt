@@ -649,6 +649,12 @@ private fun PlantCameraCapture(onPhotoCaptured: (Uri) -> Unit, onCancel: () -> U
     }
 }
 
+internal fun growPhotoTargetSize(width: Int, height: Int, maxLongEdge: Int = 2048): Pair<Int, Int> {
+    require(width > 0 && height > 0 && maxLongEdge > 0)
+    val scale = minOf(1f, maxLongEdge.toFloat() / maxOf(width, height).toFloat())
+    return maxOf(1, (width * scale).toInt()) to maxOf(1, (height * scale).toInt())
+}
+
 internal fun growPhotoOrientationMatrix(orientation: Int): Matrix? = when (orientation) {
     ExifInterface.ORIENTATION_NORMAL, ExifInterface.ORIENTATION_UNDEFINED -> null
     ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { setScale(-1f, 1f) }
@@ -700,37 +706,33 @@ private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = with
     var resized: Bitmap? = null
     try {
         val matrix = growPhotoOrientationMatrix(orientation)
-        transformed = if (matrix != null) {
+        val oriented = if (matrix != null) {
             Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
         } else {
             decoded
         }
+        transformed = oriented
 
-        val longEdge = maxOf(transformed.width, transformed.height)
-        val scale = minOf(1f, 2048f / longEdge.toFloat())
-        resized = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                transformed,
-                maxOf(1, (transformed.width * scale).toInt()),
-                maxOf(1, (transformed.height * scale).toInt()),
-                true
-            )
+        val (targetWidth, targetHeight) = growPhotoTargetSize(oriented.width, oriented.height)
+        val outputBitmap = if (targetWidth != oriented.width || targetHeight != oriented.height) {
+            Bitmap.createScaledBitmap(oriented, targetWidth, targetHeight, true)
         } else {
-            transformed
+            oriented
         }
+        resized = outputBitmap
 
         val outputFile = File(
             File(context.cacheDir, "grow-assistant").apply { mkdirs() },
-            "grow-ready-\${UUID.randomUUID()}.jpg"
+            "grow-ready-${UUID.randomUUID()}.jpg"
         )
         val compressed = FileOutputStream(outputFile).use { output ->
-            resized.compress(Bitmap.CompressFormat.JPEG, 92, output)
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)
         }
         if (!compressed) {
             outputFile.delete()
             throw IllegalStateException("Photo compression failed")
         }
-        FileProvider.getUriForFile(context, "\${context.packageName}.fileprovider", outputFile)
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
     } finally {
         if (resized != null && resized !== transformed && resized !== decoded) resized.recycle()
         if (transformed != null && transformed !== decoded) transformed.recycle()
