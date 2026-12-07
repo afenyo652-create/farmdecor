@@ -2,6 +2,7 @@ package com.farmdecor.app
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -110,7 +111,7 @@ private data class ApiErrorDto(
 class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
 object GrowAssistantJson {
-    val instance = Json { ignoreUnknownKeys = true; explicitNulls = false }
+    val instance = Json { ignoreUnknownKeys = true }
 }
 
 /**
