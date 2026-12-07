@@ -477,8 +477,10 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     TextButton(onClick = { scope.launch { guideDao.setBookmarked(guide.guideId, !guide.isBookmarked) } }) {
                         Text(if (guide.isBookmarked) "Remove bookmark" else "Bookmark")
                     }
-                    TextButton(onClick = { scope.launch { guideDao.setSavedOffline(guide.guideId, !guide.isSavedOffline) } }) {
-                        Text(if (guide.isSavedOffline) "Remove offline copy" else "Save offline")
+                    if (guide.guideId.startsWith("server-")) {
+                        TextButton(onClick = { scope.launch { guideDao.setSavedOffline(guide.guideId, !guide.isSavedOffline) } }) {
+                            Text(if (guide.isSavedOffline) "Remove offline copy" else "Save offline")
+                        }
                     }
                 }
             }
