@@ -61,7 +61,7 @@ private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OP
                 Dest.TODAY -> Today(vm, openReminders) { openReminders = false }
                 Dest.MANAGE -> FarmManagement(vm)
                 Dest.WEATHER -> Weather(vm)
-                Dest.GUIDE -> GrowAssistantScreen()
+                Dest.GUIDE -> GrowAssistantScreen(vm)
             }
         }
     }
