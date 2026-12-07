@@ -1,4 +1,5 @@
 package com.farmdecor.app
+
 import android.os.Bundle
 import android.Manifest
 import android.content.pm.PackageManager
@@ -10,14 +11,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.lifecycleScope
@@ -63,7 +61,7 @@ private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OP
                 Dest.TODAY -> Today(vm, openReminders) { openReminders = false }
                 Dest.MANAGE -> FarmManagement(vm)
                 Dest.WEATHER -> Weather(vm)
-                Dest.GUIDE -> Guide()
+                Dest.GUIDE -> GrowAssistantScreen(vm)
             }
         }
     }
@@ -73,18 +71,3 @@ private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OP
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEach { FilterChip(selected = it == sel, onClick = { on(it) }, label = { Text(label(it), maxLines = 1) }) } }
 }
-
-val GUIDES = listOf(
-    "Container vegetable garden" to "Goal: grow vegetables with little space.\nNeed: old buckets or sacks, topsoil, compost, seedlings.\nHow: drill drainage holes, fill with soil and compost, water daily.\nExpect: first harvest in weeks; watch for pests and waterlogging.",
-    "Basic compost" to "Goal: free fertiliser from waste.\nNeed: kitchen scraps, dry leaves, a shaded corner.\nHow: layer green and dry material, keep damp, turn weekly.\nExpect: usable in 6-8 weeks; bad smell means too wet.",
-    "Starting small poultry" to "Goal: eggs or meat for the household.\nNeed: shelter, feeders, water, vaccines, feed.\nHow: keep housing dry and ventilated, follow a vaccination schedule with a vet.\nExpect: disease and predators are main risks.")
-
-@Composable fun Guide() { LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    item { Text(stringResource(R.string.learn), style = MaterialTheme.typography.headlineSmall) }
-    items(GUIDES) { g -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(g.first, style = MaterialTheme.typography.titleMedium); Text(g.second) } } }
-    item { Spacer(Modifier.height(8.dp)); Text(stringResource(R.string.farm_decor_experiments), style = MaterialTheme.typography.titleLarge) }
-    item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-        Text(stringResource(R.string.can_you_grow_tomatoes), style = MaterialTheme.typography.titleMedium)
-        Text(stringResource(R.string.status_planned_no_results))
-        Text(stringResource(R.string.format_objective_method_materials)) } } }
-    item { Text(stringResource(R.string.real_tested_results_will)) } } }

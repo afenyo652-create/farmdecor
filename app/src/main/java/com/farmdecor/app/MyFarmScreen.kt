@@ -39,7 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         if (acts.isEmpty()) EmptyState("🌱", stringResource(R.string.add_what_you_are)) else { SummaryCard(acts.size, spent(recs), earned(recs)); Spacer(Modifier.height(8.dp)) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(acts) { a ->
             val bl = batches.filter { it.activityId == a.id }; val ids = bl.map { it.id }.toSet(); val r = recs.filter { it.batchId in ids }
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+            FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { ActivityAvatar(a.type)
                     Column { Text(a.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold); Text("${a.type.label} · ${bl.size} ${batchWord(a.type).lowercase()}(s)") } }
                 val stock = bl.sumOf { b -> stockCount(r.filter { it.batchId == b.id }) }

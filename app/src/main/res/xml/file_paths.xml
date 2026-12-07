@@ -1,1 +1,4 @@
-<paths><cache-path name="backup" path="."/></paths>
+<paths>
+    <cache-path name="backup" path="."/>
+    <cache-path name="grow_assistant" path="grow-assistant/"/>
+</paths>

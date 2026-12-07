@@ -44,14 +44,14 @@ import java.util.*
             err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (ts > 0 && fc != null) Text("Last updated ${SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(ts))}", style = MaterialTheme.typography.bodySmall) }
         fc?.let { f ->
-            item { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+            item { FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
                 Text("Now in $loc: ${fmt(f.temp)}°C · humidity ${f.humidity}%", style = MaterialTheme.typography.titleMedium) } } }
             items(f.days) { d -> val label = runCatching { out.format(day.parse(d.date)!!) }.getOrDefault(d.date)
                 ListItem(leadingContent = { Text(weatherEmoji(d), fontSize = 28.sp) }, headlineContent = { Text(label) },
                     supportingContent = { Text("${fmt(d.min)}–${fmt(d.max)}°C · rain ${fmt(d.rain)} mm · chance ${d.chance}%") }) }
             item { Text(stringResource(R.string.farm_advice), style = MaterialTheme.typography.titleMedium)
                 if (acts.isEmpty()) Text(stringResource(R.string.add_a_farm_activity)) }
-            items(advice(acts.map { it.type.label }, f)) { (t, s) -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (s.startsWith("No special")) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.tertiaryContainer, contentColor = if (s.startsWith("No special")) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onTertiaryContainer)) { Text("${ActivityType.entries.find { it.label == t }?.emoji.orEmpty()} $t: $s", Modifier.padding(12.dp)) } }
+            items(advice(acts.map { it.type.label }, f)) { (t, s) -> FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = if (s.startsWith("No special")) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.tertiaryContainer, contentColor = if (s.startsWith("No special")) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onTertiaryContainer)) { Text("${ActivityType.entries.find { it.label == t }?.emoji.orEmpty()} $t: $s", Modifier.padding(12.dp)) } }
         }
         item { Text(stringResource(R.string.forecasts_are_not_guarantees), style = MaterialTheme.typography.bodySmall) }
     }

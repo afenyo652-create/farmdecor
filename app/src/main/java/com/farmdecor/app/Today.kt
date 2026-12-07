@@ -73,14 +73,14 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text(stringResource(R.string.today_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date())) }
-        if (hint && act != null && batch != null) item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
+        if (hint && act != null && batch != null) item { FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.today_hint_title), fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.today_hint_body))
                 TextButton(onClick = { AppSettings.dismissTodayHint(ctx); hint = false }) { Text(stringResource(R.string.today_hint_ok)) } } } }
         if (due.isNotEmpty()) {
             item { Text(stringResource(R.string.today_reminders), style = MaterialTheme.typography.titleMedium) }
-            items(due) { t -> Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer)) {
+            items(due) { t -> FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer)) {
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = false, onCheckedChange = { vm.completeTask(t, true) })
                     Column { Text(t.title, fontWeight = FontWeight.SemiBold)
@@ -93,7 +93,7 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
         else {
             if (acts.size > 1) item { Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 acts.forEach { a -> FilterChip(selected = a.id == act.id, onClick = { selAct = a.id }, label = { Text("${a.type.emoji} ${a.name}") }) } } }
-            item { Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+            item { FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val s = stockResult(list)
                     if (hasStock(act.type)) { val unit = templatesFor(act.type).firstOrNull { it.effect == StockEffect.ADD }?.unit.orEmpty()
@@ -127,7 +127,7 @@ private fun dayStart(): Long = Calendar.getInstance().apply { set(Calendar.HOUR_
 }
 
 @Composable private fun Tile(emoji: String, label: String, onClick: () -> Unit) {
-    Card(onClick, Modifier.width(104.dp).height(96.dp)) { Column(Modifier.fillMaxSize().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    FarmCard(onClick, Modifier.width(104.dp).height(96.dp)) { Column(Modifier.fillMaxSize().padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         Text(emoji, fontSize = 28.sp); Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 3) } }
 }
 

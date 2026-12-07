@@ -41,7 +41,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         Text("Individual livestock records", style = MaterialTheme.typography.titleLarge)
         Text("Give each animal a unique tag and keep its own identity, location and dated history. This is separate from batch-level production totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (livestockActivities.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) { Text("The animal register is for livestock such as cattle, goats, sheep and pigs. Add an activity of type Livestock in My Farm first.", Modifier.padding(14.dp)) }
+            FarmCard(Modifier.fillMaxWidth()) { Text("The animal register is for livestock such as cattle, goats, sheep and pigs. Add an activity of type Livestock in My Farm first.", Modifier.padding(14.dp)) }
             return@Column
         }
         Box {
@@ -58,7 +58,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         selectedAnimals.forEach { animal ->
             val unitName = units.firstOrNull { it.id == animal.productionUnitId }?.name
             val animalEvents = events.filter { it.animalId == animal.id }.sortedByDescending { it.date }
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleMedium)
                     Text(listOfNotNull(animal.species.takeIf { it.isNotBlank() }, animal.sex, animal.status, unitName).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
@@ -91,7 +91,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
             Text("Archived animals · ${selectedArchivedAnimals.size}", style = MaterialTheme.typography.titleMedium)
             Text("Archived records are hidden from the active register. Their event history remains saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             selectedArchivedAnimals.forEach { animal ->
-                Card(Modifier.fillMaxWidth()) {
+                FarmCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleSmall)

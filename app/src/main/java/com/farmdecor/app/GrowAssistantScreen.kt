@@ -1,0 +1,749 @@
+package com.farmdecor.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.core.ImageCapture.OutputFileOptions
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+private data class OfflineGuide(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val content: String
+)
+
+/** Small bundled fallback. Server guides will replace these after the first successful sync. */
+private val OFFLINE_GUIDES = listOf(
+    OfflineGuide(
+        "container-garden",
+        "Container vegetable gardening",
+        "Grow vegetables where garden space is limited.",
+        "Choose a clean bucket, sack or container with drainage holes. Use a suitable growing medium mixed with mature compost. Place it where the crop receives enough sunlight, water consistently without waterlogging, and check leaves regularly for pests. Choose a container size that suits the crop's roots."
+    ),
+    OfflineGuide(
+        "compost-basics",
+        "Making compost",
+        "Turn suitable farm and kitchen waste into a soil amendment.",
+        "Mix dry materials such as dry leaves with green materials such as fresh plant trimmings. Keep the pile moist but not waterlogged and turn it periodically to introduce air. Avoid adding plastics, treated materials or meat and dairy waste to a simple household compost pile. Allow the material to mature before applying it."
+    ),
+    OfflineGuide(
+        "small-poultry",
+        "Starting a small poultry unit",
+        "Plan housing, feeding, water and health management.",
+        "Prepare a secure, dry and well-ventilated shelter before bringing in birds. Provide clean water and suitable feed every day. Follow a vaccination and biosecurity plan recommended by a local veterinary professional. Keep records of feed, mortality, treatments and production."
+    )
+)
+
+@Composable
+fun GrowAssistantScreen(vm: FarmViewModel) {
+    val context = LocalContext.current
+    val activities by vm.activities.collectAsState()
+    val cropGardenActivities = activities.filter { it.type == ActivityType.CROPS || it.type == ActivityType.GARDEN }
+    val scope = rememberCoroutineScope()
+    var cameraVisible by remember { mutableStateOf(false) }
+    var selectedPhotos by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var photoProcessing by remember { mutableStateOf(false) }
+    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var isIdentifying by remember { mutableStateOf(false) }
+    var identification by remember { mutableStateOf<IdentifyResponseDto?>(null) }
+    var identificationError by remember { mutableStateOf<String?>(null) }
+    var showAddToFarm by remember { mutableStateOf(false) }
+    var selectedActivityId by remember { mutableStateOf<Long?>(null) }
+    var newActivityType by remember { mutableStateOf(ActivityType.CROPS) }
+    var hasChosenFarmTarget by remember { mutableStateOf(false) }
+    var isSavingPlant by remember { mutableStateOf(false) }
+    var farmSaveMessage by remember { mutableStateOf<String?>(null) }
+    var isLoadingGuide by remember { mutableStateOf<String?>(null) }
+    var guideError by remember { mutableStateOf<String?>(null) }
+    var guideSyncMessage by remember { mutableStateOf<String?>(null) }
+    val guideDao = remember { GrowAssistantDb.get(context).guides() }
+    val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
+    var openedGuideId by remember { mutableStateOf<String?>(null) }
+    val openedGuide = guides.firstOrNull { it.guideId == openedGuideId }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val photoCache = File(context.cacheDir, "grow-assistant")
+            photoCache.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000 }?.forEach { it.delete() }
+        }
+        val syncPrefs = context.getSharedPreferences("grow_assistant_sync", Context.MODE_PRIVATE)
+        if (!syncPrefs.getBoolean("guides_synced_successfully", false) || guideDao.count() == 0) {
+            guideDao.insertFallbackGuides(OFFLINE_GUIDES.map { guide ->
+                GrowGuideEntity(guideId = guide.id, title = guide.title, summary = guide.summary, content = guide.content, isSavedOffline = true)
+            })
+        }
+        val now = System.currentTimeMillis()
+        val lastAttempt = syncPrefs.getLong("guides_last_attempt", 0L)
+        if (now - lastAttempt > 15L * 60 * 1000) {
+            syncPrefs.edit().putLong("guides_last_attempt", now).apply()
+            try {
+                val response = GrowAssistantApi().searchGuides()
+                if (response.success && response.guides.isNotEmpty()) {
+                    cacheGuideSummaries(guideDao, response.guides)
+                    guideDao.removeUnbookmarkedFallbackGuides()
+                    syncPrefs.edit().putBoolean("guides_synced_successfully", true).apply()
+                    guideSyncMessage = null
+                } else if (response.success) {
+                    guideSyncMessage = "No published online guides are available yet. Your offline starter guides remain available."
+                } else {
+                    guideSyncMessage = "The online guide library is unavailable. Your offline guides are still available."
+                }
+            } catch (_: Exception) {
+                guideSyncMessage = "Offline mode: your starter and saved guides remain available."
+            }
+        }
+    }
+
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Android owns the permission experience. On denial, do not show a custom rationale
+        // or settings prompt; the user can retry or choose a photo from the system Photo Picker.
+        if (granted) {
+            permissionMessage = null
+            cameraVisible = true
+        }
+    }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
+        if (uris.isNotEmpty()) {
+            val remaining = (5 - selectedPhotos.size).coerceAtLeast(0)
+            if (remaining == 0) {
+                permissionMessage = "You can submit up to five photos of the same plant."
+            } else {
+                photoProcessing = true
+                scope.launch {
+                    val prepared = mutableListOf<Uri>()
+                    var failedCount = 0
+                    uris.take(remaining).forEach { uri ->
+                        try {
+                            prepared += compressGrowPhoto(context, uri)
+                        } catch (_: Exception) {
+                            failedCount++
+                        }
+                    }
+                    selectedPhotos = selectedPhotos + prepared
+                    identification = null
+                    identificationError = null
+                    photoProcessing = false
+                    permissionMessage = when {
+                        prepared.isEmpty() -> "We couldn't prepare any of those photos. Please choose another image."
+                        failedCount > 0 -> "${failedCount} photo(s) could not be prepared and were not added. ${prepared.size} photo(s) are ready."
+                        else -> null
+                    }
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = cameraVisible) { cameraVisible = false }
+
+    if (cameraVisible) {
+        PlantCameraCapture(
+            onPhotoCaptured = { uri ->
+                cameraVisible = false
+                photoProcessing = true
+                scope.launch {
+                    try {
+                        val prepared = compressGrowPhoto(context, uri)
+                        selectedPhotos = selectedPhotos + prepared
+                        permissionMessage = null
+                    } catch (_: Exception) {
+                        permissionMessage = "We couldn't process that photo. It was not added; please try again."
+                    } finally {
+                        identification = null
+                        identificationError = null
+                        photoProcessing = false
+                    }
+                }
+            },
+            onCancel = { cameraVisible = false }
+        )
+        return
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("Grow Assistant", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "Identify plants and learn how to grow them. Plant identification will use Farm Decor's secure service; your photo will not be sent directly to an identification provider by the app.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        FarmCard(
+            modifier = Modifier.fillMaxWidth(),
+            colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Identify a plant", style = MaterialTheme.typography.titleLarge)
+                Text("Take a clear photo of the whole plant, leaf, flower or fruit. You can also choose a photo already on your phone.")
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                        if (granted) cameraVisible = true else {
+                            cameraPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    enabled = selectedPhotos.size < 5
+                ) { Text(if (selectedPhotos.isEmpty()) "Open camera" else "Take another photo") }
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = selectedPhotos.size < 5
+                ) { Text(if (selectedPhotos.isEmpty()) "Choose photo(s)" else "Choose more photos") }
+            }
+        }
+
+        permissionMessage?.let { message ->
+            FarmCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(message, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { permissionMessage = null }) { Text("Dismiss") }
+                }
+            }
+        }
+
+        if (photoProcessing) {
+            Text("Preparing photo…", style = MaterialTheme.typography.bodyMedium)
+        }
+
+        if (selectedPhotos.isNotEmpty()) {
+            FarmCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Photos ready · ${selectedPhotos.size}/5", style = MaterialTheme.typography.titleMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        selectedPhotos.forEachIndexed { index, photo ->
+                            Column(Modifier.width(176.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AsyncImage(
+                                    model = photo,
+                                    contentDescription = "Plant photograph ${index + 1}",
+                                    modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+                                )
+                                TextButton(onClick = {
+                                    selectedPhotos = selectedPhotos.filterIndexed { itemIndex, _ -> itemIndex != index }
+                                    identification = null
+                                }) { Text("Remove photo") }
+                            }
+                        }
+                    }
+                    Text("Use up to five photos of the same plant, such as the whole plant, leaves, flowers or fruit. Photos are resized on this device before being sent securely to Farm Decor's API.", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isIdentifying && !photoProcessing,
+                        onClick = {
+                            scope.launch {
+                                isIdentifying = true
+                                identificationError = null
+                                identification = null
+                                try {
+                                    val photos = selectedPhotos.toList()
+                                    val imageBytes = withContext(Dispatchers.IO) {
+                                        photos.map { photo ->
+                                            context.contentResolver.openInputStream(photo)?.use { input ->
+                                                readBoundedGrowPhoto(input)
+                                            } ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
+                                        }
+                                    }
+                                    val response = GrowAssistantApi().identify(imageBytes)
+                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
+                                    identification = response
+                                    cacheGuideSummaries(guideDao, response.guides)
+                                } catch (error: Exception) {
+                                    identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
+                                } finally {
+                                    isIdentifying = false
+                                }
+                            }
+                        }
+                    ) { Text(if (isIdentifying) "Identifying…" else "Identify plant") }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = selectedPhotos.size < 5,
+                        onClick = {
+                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                            if (granted) cameraVisible = true else cameraPermission.launch(Manifest.permission.CAMERA)
+                        }
+                    ) { Text("Take another photo") }
+                    OutlinedButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = selectedPhotos.size < 5,
+                        onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                    ) { Text("Choose more photos") }
+                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null }) { Text("Clear photos") }
+                }
+            }
+        }
+
+        identificationError?.let { error ->
+            FarmCard(Modifier.fillMaxWidth()) {
+                Text(error, Modifier.padding(14.dp), color = MaterialTheme.colorScheme.error)
+            }
+        }
+
+        identification?.let { result ->
+            FarmCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Identification result", style = MaterialTheme.typography.titleLarge)
+                    val match = result.identification
+                    Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
+                    match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    match?.confidence?.let { score ->
+                        val shown = if (score in 0.0..1.0) "${(score * 100).toInt()}%" else score.toString()
+                        Text("Provider confidence: $shown", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (match?.candidates.orEmpty().size > 1) {
+                        Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
+                        match?.candidates.orEmpty().drop(1).forEach { candidate ->
+                            Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
+                        }
+                    }
+                    if (result.farmDecorPlant != null) {
+                        Text(
+                            if (result.farmDecorPlant.guideAvailable) "Farm Decor has growing guidance for this plant." else "This plant is identified, but a Farm Decor guide is not available yet.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else {
+                        Text("No exact Farm Decor catalogue match was found. You can still add the identified plant to My Farm.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    val plantName = result.farmDecorPlant?.name ?: match?.commonName ?: match?.scientificName
+                    if (!plantName.isNullOrBlank()) {
+                        Button(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                selectedActivityId = null
+                                newActivityType = ActivityType.CROPS
+                                hasChosenFarmTarget = false
+                                isSavingPlant = false
+                                farmSaveMessage = null
+                                showAddToFarm = true
+                            }
+                        ) { Text("Add to My Farm") }
+                    }
+                    result.guides.forEach { guide ->
+                        Text("• ${guide.title}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    farmSaveMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+
+        Text("Growing guides", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Browse Farm Decor guides and your saved offline reading. Opening an online guide saves its text for offline use; guide images are not downloaded yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        guides.forEach { guide ->
+            FarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (guide.content.isNotBlank()) {
+                        openedGuideId = guide.guideId
+                    } else if (guide.guideId.startsWith("server-")) {
+                        isLoadingGuide = guide.guideId
+                        guideError = null
+                        scope.launch {
+                            try {
+                                val remoteId = guide.guideId.removePrefix("server-").toLong()
+                                val response = GrowAssistantApi().fetchGuide(remoteId)
+                                if (!response.success) throw GrowAssistantApiException(response.message ?: "This guide could not be loaded.")
+                                val detail = response.guide ?: throw GrowAssistantApiException("The server did not return this guide.")
+                                val cached = guideDao.getGuide(guide.guideId) ?: guide
+                                guideDao.upsert(
+                                    cached.copy(
+                                        title = detail.title,
+                                        summary = detail.shortDescription,
+                                        content = GrowAssistantJson.instance.encodeToString(detail.content),
+                                        contentFormat = "blocks-json",
+                                        lastFetchedAt = System.currentTimeMillis(),
+                                        isSavedOffline = true
+                                    )
+                                )
+                                openedGuideId = guide.guideId
+                            } catch (error: Exception) {
+                                guideError = error.message ?: "This guide could not be loaded. Please try again."
+                            } finally {
+                                isLoadingGuide = null
+                            }
+                        }
+                    } else {
+                        openedGuideId = guide.guideId
+                    }
+                }
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(guide.title, style = MaterialTheme.typography.titleMedium)
+                    Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOfNotNull(if (guide.isBookmarked) "Bookmarked" else null, if (guide.isSavedOffline) "Available offline" else null).joinToString(" · ").ifBlank { "Read guide" },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+        guideError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        guideSyncMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(8.dp))
+    }
+
+    if (showAddToFarm) {
+        val plantName = identification?.farmDecorPlant?.name
+            ?: identification?.identification?.commonName
+            ?: identification?.identification?.scientificName
+        if (!plantName.isNullOrBlank()) {
+            AlertDialog(
+                onDismissRequest = { if (!isSavingPlant) showAddToFarm = false },
+                title = { Text("Add $plantName to My Farm") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Choose an existing Crops or Garden activity, or create a new one.")
+                        cropGardenActivities.forEach { activity ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = hasChosenFarmTarget && selectedActivityId == activity.id,
+                                    onClick = { selectedActivityId = activity.id; hasChosenFarmTarget = true }
+                                )
+                                Text("${activity.name} · ${activity.type.label}")
+                            }
+                        }
+                        if (cropGardenActivities.isNotEmpty()) HorizontalDivider()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = hasChosenFarmTarget && selectedActivityId == null && newActivityType == ActivityType.CROPS, onClick = {
+                                selectedActivityId = null
+                                newActivityType = ActivityType.CROPS
+                                hasChosenFarmTarget = true
+                            })
+                            Text("Create a new Crops activity")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = hasChosenFarmTarget && selectedActivityId == null && newActivityType == ActivityType.GARDEN, onClick = {
+                                selectedActivityId = null
+                                newActivityType = ActivityType.GARDEN
+                                hasChosenFarmTarget = true
+                            })
+                            Text("Create a new Garden activity")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = hasChosenFarmTarget && !isSavingPlant,
+                        onClick = {
+                            if (!hasChosenFarmTarget || isSavingPlant) return@TextButton
+                            isSavingPlant = true
+                            vm.addIdentifiedPlantToFarm(
+                                plantName = plantName,
+                                existingActivityId = selectedActivityId,
+                                newActivityType = newActivityType,
+                                onDone = {
+                                    isSavingPlant = false
+                                    farmSaveMessage = "$plantName was added to My Farm."
+                                    showAddToFarm = false
+                                },
+                                onError = { error ->
+                                    isSavingPlant = false
+                                    farmSaveMessage = error
+                                }
+                            )
+                        }
+                    ) { Text(if (isSavingPlant) "Adding…" else "Confirm and add") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddToFarm = false }, enabled = !isSavingPlant) { Text("Cancel") }
+                }
+            )
+        }
+    }
+
+    openedGuide?.let { guide ->
+        AlertDialog(
+            onDismissRequest = { openedGuideId = null },
+            title = { Text(guide.title) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) { GuideContent(guide) }
+            },
+            confirmButton = { TextButton(onClick = { openedGuideId = null }) { Text("Close") } },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { scope.launch { guideDao.setBookmarked(guide.guideId, !guide.isBookmarked) } }) {
+                        Text(if (guide.isBookmarked) "Remove bookmark" else "Bookmark")
+                    }
+                    if (guide.guideId.startsWith("server-")) {
+                        TextButton(onClick = { scope.launch { guideDao.setSavedOffline(guide.guideId, !guide.isSavedOffline) } }) {
+                            Text(if (guide.isSavedOffline) "Remove offline copy" else "Save offline")
+                        }
+                    }
+                }
+            }
+        )
+    }
+}
+
+
+private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<GuideSummaryDto>) {
+    remoteGuides.forEach { remote ->
+        val key = "server-${remote.id}"
+        val cached = dao.getGuide(key)
+        dao.upsert(
+            GrowGuideEntity(
+                guideId = key,
+                title = remote.title,
+                summary = remote.shortDescription,
+                content = cached?.content.orEmpty(),
+                contentFormat = cached?.contentFormat ?: "blocks-json",
+                contentVersion = cached?.contentVersion ?: 1,
+                lastFetchedAt = System.currentTimeMillis(),
+                isBookmarked = cached?.isBookmarked ?: false,
+                isSavedOffline = cached?.isSavedOffline ?: false
+            )
+        )
+    }
+}
+
+@Composable
+private fun GuideContent(guide: GrowGuideEntity) {
+    if (guide.contentFormat != "blocks-json") {
+        Text(guide.content)
+        return
+    }
+    val blocks = remember(guide.guideId, guide.content) {
+        runCatching { GrowAssistantJson.instance.decodeFromString<List<GuideContentBlockDto>>(guide.content) }
+            .getOrDefault(emptyList())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEach { block ->
+            when (block.type.lowercase()) {
+                "heading", "subheading" -> Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                "list", "bullets", "steps" -> block.items.forEachIndexed { index, item ->
+                    Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                }
+                "image" -> block.imageUrl?.let { url ->
+                    AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                }
+                "video" -> block.videoUrl?.let { Text("Video: $it", style = MaterialTheme.typography.bodySmall) }
+                "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
+                else -> block.text?.let { Text(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlantCameraCapture(onPhotoCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val imageCapture = remember {
+        ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+    }
+    var captureError by remember { mutableStateOf<String?>(null) }
+    var isTakingPhoto by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        var provider: ProcessCameraProvider? = null
+        val listener = Runnable {
+            runCatching {
+                provider = providerFuture.get()
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                provider?.unbindAll()
+                provider?.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+            }.onFailure { captureError = "The camera could not be started. Please try again." }
+        }
+        providerFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose { provider?.unbindAll() }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Take a plant photo", style = MaterialTheme.typography.titleLarge)
+        Text("Keep the plant in focus and include useful features such as leaves, flowers or fruit.")
+        AndroidView(
+            factory = { previewView },
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        )
+        captureError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f), onClick = onCancel, enabled = !isTakingPhoto) { Text("Cancel") }
+            Button(
+                modifier = Modifier.weight(1f),
+                enabled = !isTakingPhoto,
+                onClick = {
+                    isTakingPhoto = true
+                    val file = File(File(context.cacheDir, "grow-assistant").apply { mkdirs() }, "grow-${UUID.randomUUID()}.jpg")
+                    val options = OutputFileOptions.Builder(file).build()
+                    imageCapture.takePicture(options, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                            isTakingPhoto = false
+                            onPhotoCaptured(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+                        }
+                        override fun onError(exception: ImageCaptureException) {
+                            isTakingPhoto = false
+                            captureError = "Photo capture failed. Please try again."
+                        }
+                    })
+                }
+            ) { Text(if (isTakingPhoto) "Capturing…" else "Take photo") }
+        }
+    }
+}
+
+internal fun growPhotoTargetSize(width: Int, height: Int, maxLongEdge: Int = 2048): Pair<Int, Int> {
+    require(width > 0 && height > 0 && maxLongEdge > 0)
+    val scale = minOf(1f, maxLongEdge.toFloat() / maxOf(width, height).toFloat())
+    return maxOf(1, (width * scale).toInt()) to maxOf(1, (height * scale).toInt())
+}
+
+internal fun growPhotoOrientationMatrix(orientation: Int): Matrix? = when (orientation) {
+    ExifInterface.ORIENTATION_NORMAL, ExifInterface.ORIENTATION_UNDEFINED -> null
+    ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Matrix().apply { setScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_180 -> Matrix().apply { setRotate(180f) }
+    ExifInterface.ORIENTATION_FLIP_VERTICAL -> Matrix().apply { setRotate(180f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_TRANSPOSE -> Matrix().apply { setRotate(90f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_90 -> Matrix().apply { setRotate(90f) }
+    ExifInterface.ORIENTATION_TRANSVERSE -> Matrix().apply { setRotate(-90f); postScale(-1f, 1f) }
+    ExifInterface.ORIENTATION_ROTATE_270 -> Matrix().apply { setRotate(-90f) }
+    else -> null
+}
+
+private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        ?: throw IllegalArgumentException("Photo could not be opened")
+    val sourceWidth = bounds.outWidth
+    val sourceHeight = bounds.outHeight
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+        throw IllegalArgumentException("The selected file is not a supported image")
+    }
+
+    val orientation = resolver.openInputStream(source)?.use {
+        ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    } ?: ExifInterface.ORIENTATION_NORMAL
+
+    val sourcePixels = sourceWidth.toLong() * sourceHeight.toLong()
+    var sample = 1
+    while (
+        maxOf(sourceWidth, sourceHeight) / sample > 3072 ||
+        sourcePixels / (sample.toLong() * sample.toLong()) > 8_000_000L
+    ) {
+        sample *= 2
+    }
+
+    val decoded = resolver.openInputStream(source)?.use { input ->
+        BitmapFactory.decodeStream(
+            input,
+            null,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        )
+    } ?: throw IllegalArgumentException("Photo could not be decoded")
+
+    var transformed: Bitmap? = null
+    var resized: Bitmap? = null
+    try {
+        val matrix = growPhotoOrientationMatrix(orientation)
+        val oriented = if (matrix != null) {
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        } else {
+            decoded
+        }
+        transformed = oriented
+
+        val (targetWidth, targetHeight) = growPhotoTargetSize(oriented.width, oriented.height)
+        val outputBitmap = if (targetWidth != oriented.width || targetHeight != oriented.height) {
+            Bitmap.createScaledBitmap(oriented, targetWidth, targetHeight, true)
+        } else {
+            oriented
+        }
+        resized = outputBitmap
+
+        val outputFile = File(
+            File(context.cacheDir, "grow-assistant").apply { mkdirs() },
+            "grow-ready-${UUID.randomUUID()}.jpg"
+        )
+        val compressed = FileOutputStream(outputFile).use { output ->
+            outputBitmap.compress(Bitmap.CompressFormat.JPEG, 92, output)
+        }
+        if (!compressed) {
+            outputFile.delete()
+            throw IllegalStateException("Photo compression failed")
+        }
+        if (outputFile.length() > MAX_GROW_IMAGE_BYTES) {
+            outputFile.delete()
+            throw IllegalArgumentException("The prepared photo is too large to upload. Please choose a simpler or smaller photo.")
+        }
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outputFile)
+    } finally {
+        if (resized != null && resized !== transformed && resized !== decoded) resized.recycle()
+        if (transformed != null && transformed !== decoded) transformed.recycle()
+        decoded.recycle()
+    }
+}
