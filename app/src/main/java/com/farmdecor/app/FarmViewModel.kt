@@ -31,10 +31,12 @@ class FarmRepository(private val db: FarmDb) {
             dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
         }
     }
-    suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? {
-        val draft = dao.gpsDraftOnce() ?: return null
-        val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
-        return draft to points
+    suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? = gpsDraftWriteMutex.withLock {
+        db.withTransaction {
+            val draft = dao.gpsDraftOnce() ?: return@withTransaction null
+            val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
+            draft to points
+        }
     }
     suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) {
         gpsDraftWriteMutex.withLock {
