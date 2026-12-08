@@ -51,29 +51,6 @@ fun LandMeasurementSection(vm: FarmViewModel) {
             }
         }
     }
-    /*
-            Text("Land & Plot Measurement", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Measure farm spaces and keep the results with your local farm records.", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Manual measurement") }
-            OutlinedButton(onClick = { showGps = true }, modifier = Modifier.fillMaxWidth()) { Text("Walk boundary with GPS") }
-            if (plots.isEmpty()) Text("No saved plots yet. Measurements remain available offline.")
-            plots.take(3).forEach { plot ->
-                HorizontalDivider()
-                Text(plot.name, fontWeight = FontWeight.SemiBold)
-                Text("${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  ${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
-                Text("${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter ${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
-                Text("${plot.plotType} · ${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · ${plot.measurementMethod.lowercase().replaceFirstChar { it.uppercase() }}",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Row {
-                    TextButton(onClick = { editing = plot; showEditor = true }) { Text("Edit") }
-                    TextButton(onClick = { deleting = plot }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                }
-            }
-            Text("Planning estimates only — not legal land surveys.", style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    */
     if (showGps) GpsBoundaryMeasurementDialog(
         units = units,
         onLoadDraft = { callback -> vm.loadGpsDraft(callback) },
