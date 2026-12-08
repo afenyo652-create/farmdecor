@@ -11,6 +11,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.focus.LocalFocusManager
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,10 +59,19 @@ private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OP
     val dest = if (tab in items) tab else Dest.TODAY
     var openReminders by remember { mutableStateOf(false) }
     LaunchedEffect(openTaskId, onboarded) { if (openTaskId != null && onboarded) { tab = Dest.TODAY; openReminders = true; onOpenHandled() } }
+    val focusManager = LocalFocusManager.current
     Scaffold(bottomBar = { FarmBottomBar(items, dest) { tab = it } }) { pad ->
-        Box(Modifier.padding(pad).padding(16.dp)) {
+        Box(Modifier.padding(pad).padding(16.dp).pointerInput(focusManager) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Final)
+                if (!down.isConsumed) focusManager.clearFocus()
+            }
+        }) {
             when (dest) {
-                Dest.MY_FARM -> MyFarm(vm, mode == UiMode.BUSINESS) { full -> val nm = if (full) UiMode.BUSINESS else UiMode.HOME; AppSettings.setMode(context, nm); mode = nm }
+                Dest.MY_FARM -> Box(Modifier.fillMaxSize()) {
+                    MyFarm(vm, mode == UiMode.BUSINESS) { full -> val nm = if (full) UiMode.BUSINESS else UiMode.HOME; AppSettings.setMode(context, nm); mode = nm }
+                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(12.dp)) { LandMeasurementSection(vm) }
+                }
                 Dest.TODAY -> Today(vm, openReminders) { openReminders = false }
                 Dest.MANAGE -> FarmManagement(vm)
                 Dest.WEATHER -> Weather(vm)
