@@ -30,6 +30,9 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
     var latest by remember { mutableStateOf<Location?>(null) }
     var recording by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    val recordingNow by rememberUpdatedState(recording)
+    val pausedNow by rememberUpdatedState(paused)
     var gpsError by remember { mutableStateOf<String?>(null) }
     var warning by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
@@ -45,7 +48,7 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
             val listener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     latest = location
-                    if (recording && !paused) {
+                    if (recordingNow && !pausedNow) {
                         val point = GeoPoint(location.latitude, location.longitude, location.accuracy.toDouble(), location.time)
                         when (recorder.consider(point, location.time)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
@@ -96,6 +99,7 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
                     !fresh -> "Waiting for GPS fix"
                     !ready -> "GPS accuracy improving"
                     recording && paused -> "Measurement paused"
+                    finished -> "Boundary capture finished"
                     recording -> "Recording boundary"
                     points.isNotEmpty() -> "Boundary capture ready"
                     else -> "GPS ready — stand at the starting boundary point"
@@ -107,7 +111,7 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
                 warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!permission) Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Grant location") }
-                    else if (!recording) Button(enabled = ready, onClick = {
+                    else if (!recording && !finished) Button(enabled = ready, onClick = {
                         if (points.isEmpty()) latest?.let { loc ->
                             val first = GeoPoint(loc.latitude, loc.longitude, loc.accuracy.toDouble(), loc.time)
                             if (recorder.consider(first, loc.time) == GpsBoundaryRecorder.Decision.Accepted) points.add(first)
@@ -116,7 +120,7 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
                     }) { Text(if (points.isEmpty()) "Start" else "Resume") }
                     else {
                         Button(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
-                        OutlinedButton(onClick = { recording = false; paused = false }) { Text("Finish") }
+                        OutlinedButton(onClick = { recording = false; paused = false; finished = true }) { Text("Finish") }
                     }
                     OutlinedButton(enabled = points.isNotEmpty() && !recording, onClick = {
                         if (points.isNotEmpty()) {
