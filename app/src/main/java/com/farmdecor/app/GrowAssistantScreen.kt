@@ -2,6 +2,7 @@ package com.farmdecor.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -568,6 +569,7 @@ private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<Gu
 
 @Composable
 private fun GuideContent(guide: GrowGuideEntity) {
+    val context = LocalContext.current
     if (guide.contentFormat != "blocks-json") {
         Text(guide.content)
         return
@@ -586,7 +588,22 @@ private fun GuideContent(guide: GrowGuideEntity) {
                 "image" -> block.imageUrl?.let { url ->
                     AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
                 }
-                "video" -> block.videoUrl?.let { Text("Video: $it", style = MaterialTheme.typography.bodySmall) }
+                "video" -> block.videoUrl?.let { url ->
+                    val platform = block.videoPlatform?.lowercase()
+                    val label = when (platform) {
+                        "tiktok" -> "Watch on TikTok"
+                        "vimeo" -> "Watch on Vimeo"
+                        else -> "Watch on YouTube"
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(block.heading ?: "Video demonstration", style = MaterialTheme.typography.titleSmall)
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }) { Text(label) }
+                    }
+                }
                 "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
                 else -> block.text?.let { Text(it) }
             }
