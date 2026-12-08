@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             Column(Modifier.weight(1f)) { Text(stringResource(R.string.mode_full_tools)); Text(stringResource(R.string.mode_full_tools_hint), style = MaterialTheme.typography.bodySmall) }
             Switch(checked = fullTools, onCheckedChange = onFullTools) }
         Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
         if (acts.isEmpty()) EmptyState("🌱", stringResource(R.string.add_what_you_are)) else { SummaryCard(acts.size, spent(recs), earned(recs)); Spacer(Modifier.height(8.dp)) }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) { items(acts) { a ->
             val bl = batches.filter { it.activityId == a.id }; val ids = bl.map { it.id }.toSet(); val r = recs.filter { it.batchId in ids }

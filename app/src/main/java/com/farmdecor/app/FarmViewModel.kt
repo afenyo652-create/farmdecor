@@ -8,12 +8,79 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.*
 
 /** All database access goes through here, so screens never touch Room directly. */
 class FarmRepository(private val db: FarmDb) {
     private val dao = db.dao()
+    private val gpsDraftWriteMutex = Mutex()
+    val landPlots = dao.landPlots()
+    suspend fun saveLandPlot(plot: LandPlot) = db.withTransaction {
+        require(plot.name.isNotBlank()) { "Enter a name for this plot." }
+        require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
+        require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
+        if (plot.productionUnitId != null) require(dao.unitsOnce().any { it.id == plot.productionUnitId }) {
+            "The selected production unit no longer exists."
+        }
+        val now = System.currentTimeMillis()
+        if (plot.id == 0L) dao.insertLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
+        else {
+            require(dao.landPlotOnce(plot.id) != null) { "This plot no longer exists." }
+            dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
+        }
+    }
+    suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? = gpsDraftWriteMutex.withLock {
+        db.withTransaction {
+            val draft = dao.gpsDraftOnce() ?: return@withTransaction null
+            val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
+            draft to points
+        }
+    }
+    suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) {
+        gpsDraftWriteMutex.withLock {
+            db.withTransaction {
+                require(points.size <= 10000) { "This GPS measurement contains too many points." }
+                dao.saveGpsDraft(draft.copy(id = 1, updatedAt = System.currentTimeMillis()))
+                dao.clearGpsDraftPoints()
+                if (points.isNotEmpty()) dao.insertGpsDraftPoints(points.mapIndexed { index, point ->
+                    GpsDraftBoundaryPoint(sequenceNumber = index, latitude = point.latitude, longitude = point.longitude,
+                        accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: System.currentTimeMillis())
+                })
+            }
+        }
+    }
+    suspend fun clearGpsDraft() = db.withTransaction {
+        dao.deleteGpsDraft()
+    }
+    suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = gpsDraftWriteMutex.withLock { db.withTransaction {
+        require(plot.name.isNotBlank()) { "Enter a name for this plot." }
+        require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
+        require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
+        LandMeasurementCalculator.validatePolygon(points)
+        if (plot.productionUnitId != null) require(dao.unitsOnce().any { it.id == plot.productionUnitId }) {
+            "The selected production unit no longer exists."
+        }
+        val now = System.currentTimeMillis()
+        val plotId = if (plot.id == 0L) {
+            dao.insertLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+        } else {
+            require(dao.landPlotOnce(plot.id) != null) { "This plot no longer exists." }
+            dao.updateLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+            plot.id
+        }
+        dao.deleteLandBoundaryPoints(plotId)
+        dao.insertLandBoundaryPoints(points.mapIndexed { index, point ->
+            LandBoundaryPoint(plotId = plotId, sequenceNumber = index, latitude = point.latitude,
+                longitude = point.longitude, accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: now)
+        })
+        // Saving the plot and clearing its recovery draft are one atomic operation.
+        dao.deleteGpsDraft()
+    } }
+    suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
+        dao.deleteLandPlot(plot)
+    }
     val productionLogs = dao.productionLogs()
     val parties = dao.parties()
     val financeEntries = dao.financeEntries()
@@ -449,6 +516,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     private val addIdentifiedPlantMutex = Mutex()
     private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.state() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val productionLogs = repo.productionLogs.state()
+    val landPlots = repo.landPlots.state()
     val parties = repo.parties.state()
     val financeEntries = repo.financeEntries.state()
     val budgets = repo.budgets.state()
@@ -465,6 +533,22 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val hasActivities = repo.activities.map<List<FarmActivity>, Boolean?> { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val activities = repo.activities.state(); val batches = repo.batches.state(); val records = repo.records.state()
     private fun <T> kotlinx.coroutines.flow.Flow<T>.stateOne() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
+    }
+    fun loadGpsDraft(onLoaded: (Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) = viewModelScope.launch {
+        runCatching { repo.loadGpsDraft() }.onSuccess(onLoaded)
+    }
+    fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) = viewModelScope.launch {
+        runCatching { repo.persistGpsDraft(draft, points) }
+    }
+    fun clearGpsDraft() = viewModelScope.launch { runCatching { repo.clearGpsDraft() } }
+    fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveGpsLandPlot(plot, points) }.onFailure { onError(it.message ?: "Could not save this GPS plot.") }
+    }
+    fun deleteLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.deleteLandPlot(plot) }.onFailure { onError(it.message ?: "Could not delete this plot.") }
+    }
     fun saveParty(party: TradingParty) = viewModelScope.launch { repo.saveParty(party) }
     fun deleteParty(party: TradingParty) = viewModelScope.launch { repo.deleteParty(party) }
     fun saveFinanceEntry(entry: FinanceEntry) = viewModelScope.launch { repo.saveFinanceEntry(entry) }
