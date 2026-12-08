@@ -8,6 +8,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -567,6 +572,73 @@ private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<Gu
     }
 }
 
+
+/** Accept only server-generated player URLs for the two supported inline providers. */
+private fun trustedGuideVideoEmbedUrl(raw: String?, platform: String): String? {
+    val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+    if (uri.scheme != "https" || uri.encodedAuthority?.contains("@") == true) return null
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path.orEmpty()
+    return when (platform) {
+        "youtube" -> if (
+            host == "www.youtube-nocookie.com" &&
+            Regex("^/embed/[A-Za-z0-9_-]{11}$").matches(path)
+        ) uri.toString() else null
+        "tiktok" -> if (
+            host == "www.tiktok.com" &&
+            Regex("^/player/v1/[0-9]{8,25}$").matches(path)
+        ) uri.toString() else null
+        else -> null
+    }
+}
+
+@Composable
+private fun GuideVideoPlayer(embedUrl: String, platform: String) {
+    val context = LocalContext.current
+    val html = remember(embedUrl) {
+        "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"></head>" +
+            "<body style=\"margin:0;background:#000;overflow:hidden\">" +
+            "<iframe title=\"Farm Decor guide video\" src=\"$embedUrl\" " +
+            "style=\"border:0;width:100%;height:100%;position:absolute;inset:0\" " +
+            "allow=\"accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share\" " +
+            "allowfullscreen referrerpolicy=\"strict-origin-when-cross-origin\"></iframe></body></html>"
+    }
+    val webView = remember(context, embedUrl) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.mediaPlaybackRequiresUserGesture = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                    if (!request.isForMainFrame) return false
+                    val host = request.url.host?.lowercase().orEmpty()
+                    return host !in setOf(
+                        "www.youtube-nocookie.com", "www.youtube.com", "m.youtube.com",
+                        "consent.youtube.com", "www.tiktok.com", "m.tiktok.com"
+                    )
+                }
+            }
+            loadDataWithBaseURL("https://farmdecor.invalid/", html, "text/html", "UTF-8", null)
+        }
+    }
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+    AndroidView(
+        factory = { webView },
+        modifier = Modifier.fillMaxWidth().aspectRatio(if (platform == "tiktok") 9f / 16f else 16f / 9f)
+    )
+}
+
 @Composable
 private fun GuideContent(guide: GrowGuideEntity) {
     val context = LocalContext.current
@@ -589,14 +661,22 @@ private fun GuideContent(guide: GrowGuideEntity) {
                     AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
                 }
                 "video" -> block.videoUrl?.let { url ->
-                    val platform = block.videoPlatform?.lowercase()
+                    val platform = block.videoPlatform?.lowercase().orEmpty()
                     val label = when (platform) {
-                        "tiktok" -> "Watch on TikTok"
-                        "vimeo" -> "Watch on Vimeo"
-                        else -> "Watch on YouTube"
+                        "tiktok" -> "Open on TikTok"
+                        "vimeo" -> "Open on Vimeo"
+                        else -> "Open on YouTube"
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val embedUrl = trustedGuideVideoEmbedUrl(block.videoEmbedUrl, platform)
+                    var isPlaying by remember(guide.guideId, url) { mutableStateOf(false) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(block.heading ?: "Video demonstration", style = MaterialTheme.typography.titleSmall)
+                        if (isPlaying && embedUrl != null) {
+                            GuideVideoPlayer(embedUrl, platform)
+                            TextButton(onClick = { isPlaying = false }) { Text("Close video") }
+                        } else if (embedUrl != null) {
+                            Button(onClick = { isPlaying = true }) { Text("Play video") }
+                        }
                         OutlinedButton(onClick = {
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
