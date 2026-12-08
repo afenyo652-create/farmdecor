@@ -1,6 +1,9 @@
 package com.farmdecor.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,8 +23,35 @@ fun LandMeasurementSection(vm: FarmViewModel) {
     var showGps by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<LandPlot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    FarmCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var showManager by remember { mutableStateOf(false) }
+    FloatingActionButton(onClick = { showManager = true }, modifier = Modifier.size(56.dp), content = { Text("📐", style = MaterialTheme.typography.titleLarge) })
+    if (showManager) Dialog(onDismissRequest = { showManager = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().padding(16.dp), shape = RoundedCornerShape(24.dp), tonalElevation = 6.dp) {
+            Column(Modifier.heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Land & Plot Management", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { showManager = false }) { Text("Close") }
+                }
+                Text("Measure farm spaces and keep the results with your local farm records.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Manual measurement") }
+                OutlinedButton(onClick = { showGps = true }, modifier = Modifier.fillMaxWidth()) { Text("Walk boundary with GPS") }
+                if (plots.isEmpty()) Text("No saved plots yet. Measurements remain available offline.")
+                plots.take(3).forEach { plot ->
+                    HorizontalDivider()
+                    Text(plot.name, fontWeight = FontWeight.SemiBold)
+                    Text("${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  ${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
+                    Text("${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter ${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
+                    Text("${plot.plotType} · ${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · ${plot.measurementMethod.lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Row {
+                        TextButton(onClick = { editing = plot; showEditor = true }) { Text("Edit") }
+                        TextButton(onClick = { deleting = plot }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+                Text("Planning estimates only — not legal land surveys.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    /*
             Text("Land & Plot Measurement", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("Measure farm spaces and keep the results with your local farm records.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Manual measurement") }
@@ -43,6 +73,7 @@ fun LandMeasurementSection(vm: FarmViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    */
     if (showGps) GpsBoundaryMeasurementDialog(
         units = units,
         onLoadDraft = { callback -> vm.loadGpsDraft(callback) },
@@ -93,9 +124,15 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                 OutlinedTextField(name, { name = it }, label = { Text("Plot name") }, singleLine = true)
                 OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") })
                 Text("Plot type")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Field", "Garden", "Poultry", "Fish pond", "Livestock").forEach {
-                        FilterChip(selected = plotType == it, onClick = { plotType = it }, label = { Text(it) })
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Field", "Garden", "Poultry", "Fish pond", "Livestock").chunked(2).forEach { rowTypes ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowTypes.forEach { type ->
+                                FilterChip(modifier = Modifier.weight(1f), selected = plotType == type,
+                                    onClick = { plotType = type }, label = { Text(type, maxLines = 1) })
+                            }
+                            if (rowTypes.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
                 Text("Shape")
