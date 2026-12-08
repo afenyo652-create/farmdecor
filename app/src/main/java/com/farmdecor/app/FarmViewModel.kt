@@ -29,6 +29,28 @@ class FarmRepository(private val db: FarmDb) {
             dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
         }
     }
+    suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = db.withTransaction {
+        require(plot.name.isNotBlank()) { "Enter a name for this plot." }
+        require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
+        require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
+        LandMeasurementCalculator.validatePolygon(points)
+        if (plot.productionUnitId != null) require(dao.unitsOnce().any { it.id == plot.productionUnitId }) {
+            "The selected production unit no longer exists."
+        }
+        val now = System.currentTimeMillis()
+        val plotId = if (plot.id == 0L) {
+            dao.insertLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+        } else {
+            require(dao.landPlotOnce(plot.id) != null) { "This plot no longer exists." }
+            dao.updateLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+            plot.id
+        }
+        dao.deleteLandBoundaryPoints(plotId)
+        dao.insertLandBoundaryPoints(points.mapIndexed { index, point ->
+            LandBoundaryPoint(plotId = plotId, sequenceNumber = index, latitude = point.latitude,
+                longitude = point.longitude, accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: now)
+        })
+    }
     suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
         dao.deleteLandPlot(plot)
     }
@@ -486,6 +508,9 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     private fun <T> kotlinx.coroutines.flow.Flow<T>.stateOne() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
+    }
+    fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveGpsLandPlot(plot, points) }.onFailure { onError(it.message ?: "Could not save this GPS plot.") }
     }
     fun deleteLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.deleteLandPlot(plot) }.onFailure { onError(it.message ?: "Could not delete this plot.") }
