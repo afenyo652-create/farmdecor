@@ -8,12 +8,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.*
 
 /** All database access goes through here, so screens never touch Room directly. */
 class FarmRepository(private val db: FarmDb) {
     private val dao = db.dao()
+    private val gpsDraftWriteMutex = Mutex()
     val landPlots = dao.landPlots()
     suspend fun saveLandPlot(plot: LandPlot) = db.withTransaction {
         require(plot.name.isNotBlank()) { "Enter a name for this plot." }
@@ -34,14 +36,18 @@ class FarmRepository(private val db: FarmDb) {
         val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
         return draft to points
     }
-    suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) = db.withTransaction {
-        require(points.size <= 10000) { "This GPS measurement contains too many points." }
-        dao.saveGpsDraft(draft.copy(id = 1, updatedAt = System.currentTimeMillis()))
-        dao.clearGpsDraftPoints()
-        if (points.isNotEmpty()) dao.insertGpsDraftPoints(points.mapIndexed { index, point ->
-            GpsDraftBoundaryPoint(sequenceNumber = index, latitude = point.latitude, longitude = point.longitude,
-                accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: System.currentTimeMillis())
-        })
+    suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) {
+        gpsDraftWriteMutex.withLock {
+            db.withTransaction {
+                require(points.size <= 10000) { "This GPS measurement contains too many points." }
+                dao.saveGpsDraft(draft.copy(id = 1, updatedAt = System.currentTimeMillis()))
+                dao.clearGpsDraftPoints()
+                if (points.isNotEmpty()) dao.insertGpsDraftPoints(points.mapIndexed { index, point ->
+                    GpsDraftBoundaryPoint(sequenceNumber = index, latitude = point.latitude, longitude = point.longitude,
+                        accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: System.currentTimeMillis())
+                })
+            }
+        }
     }
     suspend fun clearGpsDraft() = db.withTransaction {
         dao.deleteGpsDraft()
@@ -67,6 +73,8 @@ class FarmRepository(private val db: FarmDb) {
             LandBoundaryPoint(plotId = plotId, sequenceNumber = index, latitude = point.latitude,
                 longitude = point.longitude, accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: now)
         })
+        // Saving the plot and clearing its recovery draft are one atomic operation.
+        dao.deleteGpsDraft()
     }
     suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
         dao.deleteLandPlot(plot)
