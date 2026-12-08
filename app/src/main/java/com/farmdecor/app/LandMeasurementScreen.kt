@@ -28,8 +28,8 @@ fun LandMeasurementSection(vm: FarmViewModel) {
             plots.take(3).forEach { plot ->
                 HorizontalDivider()
                 Text(plot.name, fontWeight = FontWeight.SemiBold)
-                Text("\${fmt(plot.areaSquareMetres)} m²  ·  \${fmt(plot.areaSquareMetres / 4046.8564224)} acres")
-                Text("\${fmt(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter \${fmt(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
+                Text("\${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  \${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
+                Text("\${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter \${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
                 Text("\${plot.plotType} · \${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · Manual",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Row {
@@ -123,9 +123,9 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                     ElevatedCard {
                         Column(Modifier.padding(12.dp)) {
                             Text("Estimated area", style = MaterialTheme.typography.labelLarge)
-                            Text("\${fmt(result.areaSquareMetres)} m²", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("\${fmt(result.area(LandAreaUnit.ACRES))} acres · \${fmt(result.area(LandAreaUnit.HECTARES))} ha")
-                            Text("Perimeter: \${fmt(result.perimeterMetres)} m")
+                            Text("\${formatLandMeasurementValue(result.areaSquareMetres)} m²", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("\${formatLandMeasurementValue(result.area(LandAreaUnit.ACRES))} acres · \${formatLandMeasurementValue(result.area(LandAreaUnit.HECTARES))} ha")
+                            Text("Perimeter: \${formatLandMeasurementValue(result.perimeterMetres)} m")
                         }
                     }
                 } else Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
@@ -150,4 +150,4 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
     )
 }
 
-private fun fmt(value: Double) = String.format(Locale.getDefault(), "%.3f", value)
+private fun formatLandMeasurementValue(value: Double) = String.format(Locale.getDefault(), "%.3f", value)
