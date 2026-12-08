@@ -113,7 +113,7 @@ data class GuideDetailResponseDto(
 @Serializable
 private data class ApiErrorDto(
     val message: String? = null,
-    val error: String? = null
+    val error: JsonElement? = null
 )
 
 class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
