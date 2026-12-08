@@ -28,7 +28,6 @@ fun GpsBoundaryMeasurementDialog(
     units: List<ProductionUnit>,
     onLoadDraft: ((Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) -> Unit,
     onPersistDraft: (GpsMeasurementDraft, List<GeoPoint>) -> Unit,
-    onClearDraft: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (LandPlot, List<GeoPoint>) -> Unit
 ) {
@@ -68,7 +67,8 @@ fun GpsBoundaryMeasurementDialog(
         }
     }
     LaunchedEffect(name, plotType, linkedUnit, points.toList(), draftLoaded) {
-        if (draftLoaded && points.isNotEmpty()) {
+        // Persist metadata even before the first accepted GPS point.
+        if (draftLoaded) {
             onPersistDraft(GpsMeasurementDraft(name = name, plotType = plotType, productionUnitId = linkedUnit), points.toList())
         }
     }
@@ -227,7 +227,6 @@ fun GpsBoundaryMeasurementDialog(
                 val measurement = result ?: return@TextButton
                 onSave(LandPlot(name = name.trim(), plotType = plotType, shapeType = "POLYGON", measurementMethod = "GPS",
                     areaSquareMetres = measurement.areaSquareMetres, perimeterMetres = measurement.perimeterMetres, productionUnitId = linkedUnit?.takeIf { id -> units.any { it.id == id } }), points.toList())
-                onClearDraft()
             }) { Text("Save plot") }
         },
         dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Close") } }
