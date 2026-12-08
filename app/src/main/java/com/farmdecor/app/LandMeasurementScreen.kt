@@ -151,7 +151,7 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                         DropdownMenuItem(text = { Text(existing.name) }, onClick = { linkedUnit = existing.id; unitMenu = false })
                     }
                 }
-                if (result != null) {
+                if (!isGpsPlot && result != null) {
                     ElevatedCard {
                         Column(Modifier.padding(12.dp)) {
                             Text("Estimated area", style = MaterialTheme.typography.labelLarge)
@@ -160,7 +160,9 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                             Text("Perimeter: ${formatLandMeasurementValue(result.perimeterMetres)} m")
                         }
                     }
-                } else Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
+                } else if (!isGpsPlot) {
+                    Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
