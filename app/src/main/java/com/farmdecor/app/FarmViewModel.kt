@@ -29,6 +29,23 @@ class FarmRepository(private val db: FarmDb) {
             dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
         }
     }
+    suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? {
+        val draft = dao.gpsDraftOnce() ?: return null
+        val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
+        return draft to points
+    }
+    suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) = db.withTransaction {
+        require(points.size <= 10000) { "This GPS measurement contains too many points." }
+        dao.saveGpsDraft(draft.copy(id = 1, updatedAt = System.currentTimeMillis()))
+        dao.clearGpsDraftPoints()
+        if (points.isNotEmpty()) dao.insertGpsDraftPoints(points.mapIndexed { index, point ->
+            GpsDraftBoundaryPoint(sequenceNumber = index, latitude = point.latitude, longitude = point.longitude,
+                accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: System.currentTimeMillis())
+        })
+    }
+    suspend fun clearGpsDraft() = db.withTransaction {
+        dao.deleteGpsDraft()
+    }
     suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = db.withTransaction {
         require(plot.name.isNotBlank()) { "Enter a name for this plot." }
         require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
@@ -509,6 +526,13 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
     }
+    fun loadGpsDraft(onLoaded: (Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) = viewModelScope.launch {
+        runCatching { repo.loadGpsDraft() }.onSuccess(onLoaded)
+    }
+    fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) = viewModelScope.launch {
+        runCatching { repo.persistGpsDraft(draft, points) }
+    }
+    fun clearGpsDraft() = viewModelScope.launch { runCatching { repo.clearGpsDraft() } }
     fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.saveGpsLandPlot(plot, points) }.onFailure { onError(it.message ?: "Could not save this GPS plot.") }
     }
