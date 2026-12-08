@@ -228,7 +228,55 @@ data class MarketPrice(
     val notes: String = ""
 )
 
+/** A locally saved measured farm plot. Measurements are always stored in metric units. */
+@Entity(
+    foreignKeys = [ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)],
+    indices = [Index("productionUnitId"), Index("updatedAt")]
+)
+data class LandPlot(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val plotType: String = "Field",
+    val shapeType: String,
+    val measurementMethod: String = "MANUAL",
+    val areaSquareMetres: Double,
+    val perimeterMetres: Double,
+    val lengthMetres: Double? = null,
+    val widthMetres: Double? = null,
+    val sideAMetres: Double? = null,
+    val sideBMetres: Double? = null,
+    val sideCMetres: Double? = null,
+    val productionUnitId: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** Retains original geographic points for future map/GPS measurement methods. */
+@Entity(
+    foreignKeys = [ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("plotId"), Index(value = ["plotId", "sequenceNumber"], unique = true)]
+)
+data class LandBoundaryPoint(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val plotId: Long,
+    val sequenceNumber: Int,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMetres: Double? = null,
+    val recordedAt: Long = System.currentTimeMillis()
+)
+
 @Dao interface FarmDao {
+    @Query("SELECT * FROM LandPlot ORDER BY updatedAt DESC, id DESC") fun landPlots(): Flow<List<LandPlot>>
+    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?
+    @Insert suspend fun insertLandPlot(plot: LandPlot): Long
+    @Update suspend fun updateLandPlot(plot: LandPlot)
+    @Delete suspend fun deleteLandPlot(plot: LandPlot)
+    @Query("SELECT * FROM LandBoundaryPoint WHERE plotId = :plotId ORDER BY sequenceNumber") suspend fun landBoundaryPoints(plotId: Long): List<LandBoundaryPoint>
+    @Insert suspend fun insertLandBoundaryPoints(points: List<LandBoundaryPoint>)
+    @Query("DELETE FROM LandBoundaryPoint WHERE plotId = :plotId") suspend fun deleteLandBoundaryPoints(plotId: Long)
+
     @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 0 ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
     @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 1 ORDER BY tag COLLATE NOCASE") fun archivedAnimals(): Flow<List<LivestockAnimal>>
     @Query("SELECT * FROM AnimalEvent ORDER BY date DESC") fun animalEvents(): Flow<List<AnimalEvent>>
@@ -307,13 +355,13 @@ data class MarketPrice(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 13, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class], version = 14, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build().also { inst = it } }
     }
 }
 
@@ -438,5 +486,18 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
 val MIGRATION_12_13 = object : Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE LivestockAnimal ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+
+/** v13 -> v14 adds local land plots and retained boundary points; all existing farm data is preserved. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS LandPlot (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, plotType TEXT NOT NULL, shapeType TEXT NOT NULL, measurementMethod TEXT NOT NULL, areaSquareMetres REAL NOT NULL, perimeterMetres REAL NOT NULL, lengthMetres REAL, widthMetres REAL, sideAMetres REAL, sideBMetres REAL, sideCMetres REAL, productionUnitId INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_productionUnitId ON LandPlot(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_updatedAt ON LandPlot(updatedAt)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS LandBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, plotId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(plotId) REFERENCES LandPlot(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId ON LandBoundaryPoint(plotId)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId_sequenceNumber ON LandBoundaryPoint(plotId, sequenceNumber)")
     }
 }
