@@ -47,7 +47,6 @@ fun LandMeasurementSection(vm: FarmViewModel) {
         units = units,
         onLoadDraft = { callback -> vm.loadGpsDraft(callback) },
         onPersistDraft = { draft, points -> vm.persistGpsDraft(draft, points) },
-        onClearDraft = { vm.clearGpsDraft() },
         onDismiss = { showGps = false },
         onSave = { plot, points ->
         vm.saveGpsLandPlot(plot, points) { error = it }
