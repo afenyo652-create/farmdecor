@@ -24,7 +24,14 @@ import androidx.core.content.ContextCompat
 import java.util.Locale
 
 @Composable
-fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> Unit, onSave: (LandPlot, List<GeoPoint>) -> Unit) {
+fun GpsBoundaryMeasurementDialog(
+    units: List<ProductionUnit>,
+    onLoadDraft: ((Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) -> Unit,
+    onPersistDraft: (GpsMeasurementDraft, List<GeoPoint>) -> Unit,
+    onClearDraft: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (LandPlot, List<GeoPoint>) -> Unit
+) {
     val context = LocalContext.current
     val manager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -43,6 +50,28 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
     var plotType by remember { mutableStateOf("Field") }
     var linkedUnit by remember { mutableStateOf<Long?>(null) }
     var unitMenu by remember { mutableStateOf(false) }
+    var draftLoaded by remember { mutableStateOf(false) }
+    var restoredDraft by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        onLoadDraft { draft ->
+            if (draft != null) {
+                name = draft.first.name
+                plotType = draft.first.plotType
+                linkedUnit = draft.first.productionUnitId?.takeIf { id -> units.any { it.id == id } }
+                points.clear()
+                points.addAll(draft.second)
+                recorder.reset()
+                draft.second.forEach { point -> recorder.consider(point, point.timestamp ?: System.currentTimeMillis()) }
+                restoredDraft = draft.second.isNotEmpty()
+            }
+            draftLoaded = true
+        }
+    }
+    LaunchedEffect(name, plotType, linkedUnit, points.toList(), draftLoaded) {
+        if (draftLoaded && points.isNotEmpty()) {
+            onPersistDraft(GpsMeasurementDraft(name = name, plotType = plotType, productionUnitId = linkedUnit), points.toList())
+        }
+    }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -92,7 +121,10 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> startUpdates()
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stopUpdates()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    if (recordingNow && !pausedNow) { recording = false; paused = true }
+                    stopUpdates()
+                }
                 else -> Unit
             }
         }
@@ -124,6 +156,7 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
                     !fresh -> "Waiting for GPS fix"
                     !ready -> "GPS accuracy improving"
                     recording && paused -> "Measurement paused"
+                    restoredDraft && !recording -> "Recovered draft — review and resume when ready"
                     finished -> "Boundary capture finished"
                     recording -> "Recording boundary"
                     points.isNotEmpty() -> "Boundary capture ready"
@@ -136,12 +169,12 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
                 warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!permission) Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Grant location") }
-                    else if (!recording && !finished) Button(enabled = ready, onClick = {
+                    else if (!recording && !finished) Button(enabled = ready && draftLoaded, onClick = {
                         if (points.isEmpty()) latest?.let { loc ->
                             val first = GeoPoint(loc.latitude, loc.longitude, loc.accuracy.toDouble(), loc.time)
                             if (recorder.consider(first, loc.time) == GpsBoundaryRecorder.Decision.Accepted) points.add(first)
                         }
-                        recording = true; paused = false
+                        recording = true; paused = false; restoredDraft = false
                     }) { Text(if (points.isEmpty()) "Start" else "Resume") }
                     else {
                         Button(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
@@ -155,6 +188,8 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
                         }
                     }) { Text("Undo") }
                 }
+                if (!draftLoaded) Text("Checking for an unfinished GPS measurement…", style = MaterialTheme.typography.bodySmall)
+                if (restoredDraft) Text("An unfinished measurement was recovered from this device. GPS tracking is paused until you resume.", style = MaterialTheme.typography.bodySmall)
                 Text("Accepted boundary points: " + points.size, style = MaterialTheme.typography.labelLarge)
                 if (result != null) {
                     Text("Estimated area: " + String.format(Locale.getDefault(), "%.2f m²", result.areaSquareMetres))
@@ -192,8 +227,9 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
                 val measurement = result ?: return@TextButton
                 onSave(LandPlot(name = name.trim(), plotType = plotType, shapeType = "POLYGON", measurementMethod = "GPS",
                     areaSquareMetres = measurement.areaSquareMetres, perimeterMetres = measurement.perimeterMetres, productionUnitId = linkedUnit?.takeIf { id -> units.any { it.id == id } }), points.toList())
+                onClearDraft()
             }) { Text("Save plot") }
         },
-        dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Close") } }
     )
 }
