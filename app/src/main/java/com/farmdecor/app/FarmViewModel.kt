@@ -52,7 +52,7 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun clearGpsDraft() = db.withTransaction {
         dao.deleteGpsDraft()
     }
-    suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = db.withTransaction {
+    suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = gpsDraftWriteMutex.withLock { db.withTransaction {
         require(plot.name.isNotBlank()) { "Enter a name for this plot." }
         require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
         require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
@@ -75,7 +75,7 @@ class FarmRepository(private val db: FarmDb) {
         })
         // Saving the plot and clearing its recovery draft are one atomic operation.
         dao.deleteGpsDraft()
-    }
+    } }
     suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
         dao.deleteLandPlot(plot)
     }
