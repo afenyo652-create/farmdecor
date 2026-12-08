@@ -198,9 +198,19 @@ fun GpsBoundaryMeasurementDialog(
                 } else Text(polygonError ?: "Continue walking the boundary.")
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Plot name") }, singleLine = true)
                 Text("Plot type")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Field", "Garden", "Poultry", "Fish pond", "Livestock").forEach { type ->
-                        FilterChip(selected = plotType == type, onClick = { plotType = type }, label = { Text(type) })
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Field", "Garden", "Poultry", "Fish pond", "Livestock").chunked(2).forEach { rowTypes ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowTypes.forEach { type ->
+                                FilterChip(
+                                    modifier = Modifier.weight(1f),
+                                    selected = plotType == type,
+                                    onClick = { plotType = type },
+                                    label = { Text(type, maxLines = 1) }
+                                )
+                            }
+                            if (rowTypes.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
                 Text("Production unit (optional)", style = MaterialTheme.typography.labelLarge)
