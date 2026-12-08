@@ -81,8 +81,6 @@ fun GpsBoundaryMeasurementDialog(
     var latestProvider by remember { mutableStateOf<String?>(null) }
     var satellitesInView by remember { mutableIntStateOf(0) }
     var satellitesUsed by remember { mutableIntStateOf(0) }
-    var acquisitionStartedAt by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
-
     DisposableEffect(permission, lifecycleOwner) {
         var listener: LocationListener? = null
         var gnssCallback: android.location.GnssStatus.Callback? = null
@@ -96,7 +94,6 @@ fun GpsBoundaryMeasurementDialog(
         }
         fun startUpdates() {
             if (!permission || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || listener != null) return
-            acquisitionStartedAt = android.os.SystemClock.elapsedRealtime()
             val nextListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     val now = System.currentTimeMillis()
@@ -149,11 +146,17 @@ fun GpsBoundaryMeasurementDialog(
                         latest = cached
                         latestProvider = cached.provider
                     }
-                enabledProviders.forEach { provider ->
-                    manager.requestLocationUpdates(provider, 1_500L, 1f, nextListener, Looper.getMainLooper())
+                val requestedProviders = enabledProviders.filter { provider ->
+                    runCatching {
+                        manager.requestLocationUpdates(provider, 1_500L, 1f, nextListener, Looper.getMainLooper())
+                    }.isSuccess
+                }
+                if (requestedProviders.isEmpty()) {
+                    gpsError = "Unable to start location updates. Check that location services are enabled."
+                    return
                 }
                 listener = nextListener
-                if (enabledProviders.contains(LocationManager.GPS_PROVIDER)) {
+                if (requestedProviders.contains(LocationManager.GPS_PROVIDER)) {
                     val callback = object : android.location.GnssStatus.Callback() {
                         override fun onSatelliteStatusChanged(status: android.location.GnssStatus) {
                             satellitesInView = status.satelliteCount
