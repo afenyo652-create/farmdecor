@@ -30,9 +30,9 @@ fun LandMeasurementSection(vm: FarmViewModel) {
             plots.take(3).forEach { plot ->
                 HorizontalDivider()
                 Text(plot.name, fontWeight = FontWeight.SemiBold)
-                Text("\${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  \${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
-                Text("\${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter \${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
-                Text("\${plot.plotType} · \${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · ${plot.measurementMethod.lowercase().replaceFirstChar { it.uppercase() }}",
+                Text("${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  ${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
+                Text("${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter ${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
+                Text("${plot.plotType} · ${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · ${plot.measurementMethod.lowercase().replaceFirstChar { it.uppercase() }}",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 Row {
                     TextButton(onClick = { editing = plot; showEditor = true }) { Text("Edit") }
@@ -50,7 +50,7 @@ fun LandMeasurementSection(vm: FarmViewModel) {
     if (showEditor) LandPlotEditor(editing, units, onDismiss = { showEditor = false; editing = null },
         onSave = { vm.saveLandPlot(it) { error = it }; showEditor = false; editing = null })
     deleting?.let { plot ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \${plot.name}?") },
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete ${plot.name}?") },
             text = { Text("Only this saved measurement will be deleted. Farm activities will remain unchanged.") },
             confirmButton = { TextButton(onClick = { vm.deleteLandPlot(plot) { error = it }; deleting = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
@@ -106,14 +106,14 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                     }
                 }
                 if (shape == "RECTANGLE") {
-                    OutlinedTextField(length, { length = it }, label = { Text("Length (\${unit.label})") }, singleLine = true)
-                    OutlinedTextField(width, { width = it }, label = { Text("Width (\${unit.label})") }, singleLine = true)
+                    OutlinedTextField(length, { length = it }, label = { Text("Length (${unit.label})") }, singleLine = true)
+                    OutlinedTextField(width, { width = it }, label = { Text("Width (${unit.label})") }, singleLine = true)
                 } else if (shape == "SQUARE") {
-                    OutlinedTextField(length, { length = it }, label = { Text("Side (\${unit.label})") }, singleLine = true)
+                    OutlinedTextField(length, { length = it }, label = { Text("Side (${unit.label})") }, singleLine = true)
                 } else {
-                    OutlinedTextField(a, { a = it }, label = { Text("Side A (\${unit.label})") }, singleLine = true)
-                    OutlinedTextField(b, { b = it }, label = { Text("Side B (\${unit.label})") }, singleLine = true)
-                    OutlinedTextField(c, { c = it }, label = { Text("Side C (\${unit.label})") }, singleLine = true)
+                    OutlinedTextField(a, { a = it }, label = { Text("Side A (${unit.label})") }, singleLine = true)
+                    OutlinedTextField(b, { b = it }, label = { Text("Side B (${unit.label})") }, singleLine = true)
+                    OutlinedTextField(c, { c = it }, label = { Text("Side C (${unit.label})") }, singleLine = true)
                 }
                 Text("Link to existing production unit (optional)")
                 OutlinedButton(onClick = { unitMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -129,9 +129,9 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                     ElevatedCard {
                         Column(Modifier.padding(12.dp)) {
                             Text("Estimated area", style = MaterialTheme.typography.labelLarge)
-                            Text("\${formatLandMeasurementValue(result.areaSquareMetres)} m²", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                            Text("\${formatLandMeasurementValue(result.area(LandAreaUnit.ACRES))} acres · \${formatLandMeasurementValue(result.area(LandAreaUnit.HECTARES))} ha")
-                            Text("Perimeter: \${formatLandMeasurementValue(result.perimeterMetres)} m")
+                            Text("${formatLandMeasurementValue(result.areaSquareMetres)} m²", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                            Text("${formatLandMeasurementValue(result.area(LandAreaUnit.ACRES))} acres · ${formatLandMeasurementValue(result.area(LandAreaUnit.HECTARES))} ha")
+                            Text("Perimeter: ${formatLandMeasurementValue(result.perimeterMetres)} m")
                         }
                     }
                 } else Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
