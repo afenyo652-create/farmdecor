@@ -309,7 +309,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                         }
                                     }
                                     val response = GrowAssistantApi().identify(context, imageBytes)
-                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
+                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error?.toString() ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
                                 } catch (error: Exception) {
