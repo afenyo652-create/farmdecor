@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun GpsBoundaryMeasurementDialog(
@@ -198,6 +199,18 @@ fun GpsBoundaryMeasurementDialog(
     val fresh = latest?.let { GpsFixQuality.isFresh(it.time, nowMillis) } == true
     val accuracy = latest?.accuracy?.takeIf { it.isFinite() && it > 0f }
     val ready = latest?.let { GpsFixQuality.isUsable(it.accuracy, it.time, nowMillis) } == true
+    var acquisitionSeconds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(permission, ready) {
+        if (permission && !ready) {
+            acquisitionSeconds = 0
+            while (true) {
+                delay(1_000L)
+                acquisitionSeconds += 1
+            }
+        } else {
+            acquisitionSeconds = 0
+        }
+    }
     val result = remember(points.size, points.toList()) { runCatching { LandMeasurementCalculator.polygon(points.toList()) }.getOrNull() }
     val polygonError = remember(points.size, points.toList()) {
         if (points.size < 3) "Record at least three distinct boundary points."
@@ -228,6 +241,7 @@ fun GpsBoundaryMeasurementDialog(
                     LocationManager.NETWORK_PROVIDER -> "Mobile network / Wi-Fi assisted"
                     else -> "Waiting for provider"
                 } + if (satellitesInView > 0) " · $satellitesUsed/$satellitesInView satellites used" else "", style = MaterialTheme.typography.bodySmall)
+                if (!ready) Text("Time waiting for a usable fix: ${acquisitionSeconds}s", style = MaterialTheme.typography.bodySmall)
                 if (!fresh) Text("Keep the app open with location enabled. A first fix can take longer outdoors.", style = MaterialTheme.typography.bodySmall)
                 if (accuracy != null && accuracy > 15f) Text("Accuracy is currently above 15 m. Boundary points will not be saved until it improves.", color = MaterialTheme.colorScheme.error)
                 gpsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
