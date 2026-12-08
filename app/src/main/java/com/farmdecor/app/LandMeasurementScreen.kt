@@ -1,6 +1,8 @@
 package com.farmdecor.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -23,7 +25,7 @@ fun LandMeasurementSection(vm: FarmViewModel) {
             Text("Measure farm spaces and keep the results with your local farm records.", style = MaterialTheme.typography.bodySmall)
             Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Measure a plot") }
             if (plots.isEmpty()) Text("No saved plots yet. Measurements remain available offline.")
-            plots.forEach { plot ->
+            plots.take(3).forEach { plot ->
                 HorizontalDivider()
                 Text(plot.name, fontWeight = FontWeight.SemiBold)
                 Text("\${fmt(plot.areaSquareMetres)} m²  ·  \${fmt(plot.areaSquareMetres / 4046.8564224)} acres")
@@ -76,7 +78,7 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
     }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "Measure a plot" else "Edit plot") },
         text = {
-            Column(Modifier.heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Plot name") }, singleLine = true)
                 OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") })
                 Text("Plot type")
