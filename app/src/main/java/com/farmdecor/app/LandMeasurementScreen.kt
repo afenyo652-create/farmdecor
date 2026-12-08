@@ -43,7 +43,7 @@ fun LandMeasurementSection(vm: FarmViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (showGps) GpsBoundaryMeasurementDialog(onDismiss = { showGps = false }, onSave = { plot, points ->
+    if (showGps) GpsBoundaryMeasurementDialog(units = units, onDismiss = { showGps = false }, onSave = { plot, points ->
         vm.saveGpsLandPlot(plot, points) { error = it }
         showGps = false
     })
