@@ -1,0 +1,160 @@
+package com.farmdecor.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import java.util.Locale
+
+@Composable
+fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<GeoPoint>) -> Unit) {
+    val context = LocalContext.current
+    val manager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    val points = remember { mutableStateListOf<GeoPoint>() }
+    val recorder = remember { GpsBoundaryRecorder() }
+    var permission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
+    var latest by remember { mutableStateOf<Location?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
+    var gpsError by remember { mutableStateOf<String?>(null) }
+    var warning by remember { mutableStateOf<String?>(null) }
+    var name by remember { mutableStateOf("") }
+    var plotType by remember { mutableStateOf("Field") }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        permission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!permission) gpsError = "Precise location permission is required. Manual measurement remains available."
+    }
+
+    DisposableEffect(permission) {
+        if (permission) {
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    latest = location
+                    if (recording && !paused) {
+                        val point = GeoPoint(location.latitude, location.longitude, location.accuracy.toDouble(), location.time)
+                        when (recorder.consider(point, location.time)) {
+                            GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
+                            GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "GPS accuracy is too low. Move to a clearer area."
+                            GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden GPS jump was ignored. Wait for the signal to settle."
+                            GpsBoundaryRecorder.Decision.Invalid -> warning = "An invalid or outdated GPS reading was ignored."
+                            GpsBoundaryRecorder.Decision.TooSoonOrTooClose -> Unit
+                        }
+                    }
+                }
+                @Deprecated("Deprecated in platform API")
+                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) { gpsError = null }
+                override fun onProviderDisabled(provider: String) { gpsError = "GPS is turned off. Enable location services." }
+            }
+            try {
+                if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) gpsError = "GPS is turned off. Enable location services."
+                else {
+                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 1f, listener, Looper.getMainLooper())
+                    manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { latest = it }
+                }
+            } catch (_: SecurityException) {
+                gpsError = "Location permission is unavailable. Grant precise location access."
+            } catch (e: Exception) {
+                gpsError = e.message ?: "Unable to start GPS updates."
+            }
+            onDispose { manager.removeUpdates(listener) }
+        } else onDispose { }
+    }
+
+    val fresh = latest?.let { System.currentTimeMillis() - it.time in 0..15_000L } == true
+    val accuracy = latest?.accuracy
+    val ready = fresh && accuracy != null && accuracy <= 15f
+    val result = remember(points.size, points.toList()) { runCatching { LandMeasurementCalculator.polygon(points.toList()) }.getOrNull() }
+    val polygonError = remember(points.size, points.toList()) {
+        if (points.size < 3) "Record at least three distinct boundary points."
+        else runCatching { LandMeasurementCalculator.polygon(points.toList()) }.exceptionOrNull()?.message
+    }
+
+    AlertDialog(
+        onDismissRequest = { recording = false; onDismiss() },
+        title = { Text("GPS boundary walking") },
+        text = {
+            Column(Modifier.heightIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(when {
+                    !permission -> "Location permission required"
+                    gpsError != null -> "GPS unavailable"
+                    !fresh -> "Waiting for GPS fix"
+                    !ready -> "GPS accuracy improving"
+                    recording && paused -> "Measurement paused"
+                    recording -> "Recording boundary"
+                    points.isNotEmpty() -> "Boundary capture ready"
+                    else -> "GPS ready — stand at the starting boundary point"
+                }, style = MaterialTheme.typography.titleSmall)
+                Text(if (accuracy != null && fresh) "Reported horizontal accuracy: " + String.format(Locale.getDefault(), "%.1f m", accuracy)
+                    else "Waiting for a current location reading", style = MaterialTheme.typography.bodyMedium)
+                if (accuracy != null && accuracy > 15f) Text("Signal is weak. Wait for accuracy of 15 m or better.", color = MaterialTheme.colorScheme.error)
+                gpsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!permission) Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Grant location") }
+                    else if (!recording) Button(enabled = ready, onClick = {
+                        if (points.isEmpty()) latest?.let { loc ->
+                            val first = GeoPoint(loc.latitude, loc.longitude, loc.accuracy.toDouble(), loc.time)
+                            if (recorder.consider(first, loc.time) == GpsBoundaryRecorder.Decision.Accepted) points.add(first)
+                        }
+                        recording = true; paused = false
+                    }) { Text(if (points.isEmpty()) "Start" else "Resume") }
+                    else {
+                        Button(onClick = { paused = !paused }) { Text(if (paused) "Resume" else "Pause") }
+                        OutlinedButton(onClick = { recording = false; paused = false }) { Text("Finish") }
+                    }
+                    OutlinedButton(enabled = points.isNotEmpty() && !recording, onClick = {
+                        if (points.isNotEmpty()) {
+                            points.removeAt(points.lastIndex)
+                            recorder.reset()
+                            points.forEach { recorder.consider(it, it.timestamp ?: System.currentTimeMillis()) }
+                        }
+                    }) { Text("Undo") }
+                }
+                Text("Accepted boundary points: " + points.size, style = MaterialTheme.typography.labelLarge)
+                if (result != null) {
+                    Text("Estimated area: " + String.format(Locale.getDefault(), "%.2f m²", result.areaSquareMetres))
+                    Text(String.format(Locale.getDefault(), "%.3f acres · %.3f ha", result.area(LandAreaUnit.ACRES), result.area(LandAreaUnit.HECTARES)))
+                    Text("Perimeter: " + String.format(Locale.getDefault(), "%.2f m", result.perimeterMetres))
+                } else Text(polygonError ?: "Continue walking the boundary.")
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Plot name") }, singleLine = true)
+                Text("Plot type")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Field", "Garden", "Poultry", "Fish pond", "Livestock").forEach { type ->
+                        FilterChip(selected = plotType == type, onClick = { plotType = type }, label = { Text(type) })
+                    }
+                }
+                LazyColumn(Modifier.heightIn(max = 100.dp)) {
+                    itemsIndexed(points) { index, point ->
+                        Text((index + 1).toString() + ". " + String.format(Locale.US, "%.6f, %.6f · ±%.1f m",
+                            point.latitude, point.longitude, point.accuracyMetres ?: 0.0), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Text("Walk the full boundary and finish near the starting point. GPS results are estimates, not legal surveys.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !recording && name.isNotBlank() && points.size >= 3 && result != null, onClick = {
+                val measurement = result ?: return@TextButton
+                onSave(LandPlot(name = name.trim(), plotType = plotType, shapeType = "POLYGON", measurementMethod = "GPS",
+                    areaSquareMetres = measurement.areaSquareMetres, perimeterMetres = measurement.perimeterMetres), points.toList())
+            }) { Text("Save plot") }
+        },
+        dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Cancel") } }
+    )
+}
