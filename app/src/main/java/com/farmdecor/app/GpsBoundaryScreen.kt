@@ -62,7 +62,7 @@ fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> U
                     latest = location
                     if (recordingNow && !pausedNow) {
                         val point = GeoPoint(location.latitude, location.longitude, location.accuracy.toDouble(), location.time)
-                        when (recorder.consider(point, location.elapsedRealtimeNanos / 1_000_000L)) {
+                        when (recorder.consider(point, location.time)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
                             GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "GPS accuracy is too low. Move to a clearer area."
                             GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden GPS jump was ignored. Wait for the signal to settle."
