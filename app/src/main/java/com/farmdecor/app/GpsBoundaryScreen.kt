@@ -17,13 +17,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import java.util.Locale
 
 @Composable
-fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<GeoPoint>) -> Unit) {
+fun GpsBoundaryMeasurementDialog(units: List<ProductionUnit>, onDismiss: () -> Unit, onSave: (LandPlot, List<GeoPoint>) -> Unit) {
     val context = LocalContext.current
     val manager = remember { context.getSystemService(Context.LOCATION_SERVICE) as LocationManager }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val points = remember { mutableStateListOf<GeoPoint>() }
     val recorder = remember { GpsBoundaryRecorder() }
     var permission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
@@ -37,20 +41,28 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
     var warning by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var plotType by remember { mutableStateOf("Field") }
+    var linkedUnit by remember { mutableStateOf<Long?>(null) }
+    var unitMenu by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         permission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!permission) gpsError = "Precise location permission is required. Manual measurement remains available."
     }
 
-    DisposableEffect(permission) {
-        if (permission) {
-            val listener = object : LocationListener {
+    DisposableEffect(permission, lifecycleOwner) {
+        var listener: LocationListener? = null
+        fun stopUpdates() {
+            listener?.let { manager.removeUpdates(it) }
+            listener = null
+        }
+        fun startUpdates() {
+            if (!permission || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || listener != null) return
+            val nextListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     latest = location
                     if (recordingNow && !pausedNow) {
                         val point = GeoPoint(location.latitude, location.longitude, location.accuracy.toDouble(), location.time)
-                        when (recorder.consider(point, location.time)) {
+                        when (recorder.consider(point, location.elapsedRealtimeNanos / 1_000_000L)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
                             GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "GPS accuracy is too low. Move to a clearer area."
                             GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden GPS jump was ignored. Wait for the signal to settle."
@@ -67,16 +79,29 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
             try {
                 if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) gpsError = "GPS is turned off. Enable location services."
                 else {
-                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 1f, listener, Looper.getMainLooper())
+                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 1f, nextListener, Looper.getMainLooper())
                     manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { latest = it }
+                    listener = nextListener
                 }
             } catch (_: SecurityException) {
                 gpsError = "Location permission is unavailable. Grant precise location access."
             } catch (e: Exception) {
                 gpsError = e.message ?: "Unable to start GPS updates."
             }
-            onDispose { manager.removeUpdates(listener) }
-        } else onDispose { }
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> startUpdates()
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> stopUpdates()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        startUpdates()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            stopUpdates()
+        }
     }
 
     val fresh = latest?.let { System.currentTimeMillis() - it.time in 0..15_000L } == true
@@ -143,6 +168,16 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
                         FilterChip(selected = plotType == type, onClick = { plotType = type }, label = { Text(type) })
                     }
                 }
+                Text("Production unit (optional)", style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(onClick = { unitMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(units.firstOrNull { it.id == linkedUnit }?.name ?: "No linked unit")
+                }
+                DropdownMenu(expanded = unitMenu, onDismissRequest = { unitMenu = false }) {
+                    DropdownMenuItem(text = { Text("No linked unit") }, onClick = { linkedUnit = null; unitMenu = false })
+                    units.forEach { existing ->
+                        DropdownMenuItem(text = { Text(existing.name) }, onClick = { linkedUnit = existing.id; unitMenu = false })
+                    }
+                }
                 LazyColumn(Modifier.heightIn(max = 100.dp)) {
                     itemsIndexed(points) { index, point ->
                         Text((index + 1).toString() + ". " + String.format(Locale.US, "%.6f, %.6f · ±%.1f m",
@@ -156,7 +191,7 @@ fun GpsBoundaryMeasurementDialog(onDismiss: () -> Unit, onSave: (LandPlot, List<
             TextButton(enabled = !recording && name.isNotBlank() && points.size >= 3 && result != null, onClick = {
                 val measurement = result ?: return@TextButton
                 onSave(LandPlot(name = name.trim(), plotType = plotType, shapeType = "POLYGON", measurementMethod = "GPS",
-                    areaSquareMetres = measurement.areaSquareMetres, perimeterMetres = measurement.perimeterMetres), points.toList())
+                    areaSquareMetres = measurement.areaSquareMetres, perimeterMetres = measurement.perimeterMetres, productionUnitId = linkedUnit?.takeIf { id -> units.any { it.id == id } }), points.toList())
             }) { Text("Save plot") }
         },
         dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Cancel") } }
