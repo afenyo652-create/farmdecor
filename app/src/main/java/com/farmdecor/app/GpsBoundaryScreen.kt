@@ -78,24 +78,46 @@ fun GpsBoundaryMeasurementDialog(
         if (!permission) gpsError = "Precise location permission is required. Manual measurement remains available."
     }
 
+    var latestProvider by remember { mutableStateOf<String?>(null) }
+    var satellitesInView by remember { mutableIntStateOf(0) }
+    var satellitesUsed by remember { mutableIntStateOf(0) }
+    var acquisitionStartedAt by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+
     DisposableEffect(permission, lifecycleOwner) {
         var listener: LocationListener? = null
+        var gnssCallback: android.location.GnssStatus.Callback? = null
         fun stopUpdates() {
             listener?.let { manager.removeUpdates(it) }
             listener = null
+            gnssCallback?.let { callback ->
+                runCatching { manager.unregisterGnssStatusCallback(callback) }
+            }
+            gnssCallback = null
         }
         fun startUpdates() {
             if (!permission || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || listener != null) return
+            acquisitionStartedAt = android.os.SystemClock.elapsedRealtime()
             val nextListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
+                    val now = System.currentTimeMillis()
+                    val current = latest
+                    val candidateHasAccuracy = location.accuracy.isFinite() && location.accuracy > 0f
+                    val currentFresh = current != null && GpsFixQuality.isFresh(current.time, now)
+                    val candidateFresh = GpsFixQuality.isFresh(location.time, now)
+                    val candidateIsBetter = current == null || !currentFresh ||
+                        (candidateHasAccuracy && (!current.accuracy.isFinite() || current.accuracy <= 0f ||
+                            location.accuracy <= current.accuracy))
+                    if (!candidateFresh || !candidateIsBetter) return
                     latest = location
+                    latestProvider = location.provider
                     if (recordingNow && !pausedNow) {
-                        val point = GeoPoint(location.latitude, location.longitude, location.accuracy.toDouble(), location.time)
+                        val accuracyValue = if (candidateHasAccuracy) location.accuracy.toDouble() else null
+                        val point = GeoPoint(location.latitude, location.longitude, accuracyValue, location.time)
                         when (recorder.consider(point, location.time)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
-                            GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "GPS accuracy is too low. Move to a clearer area."
-                            GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden GPS jump was ignored. Wait for the signal to settle."
-                            GpsBoundaryRecorder.Decision.Invalid -> warning = "An invalid or outdated GPS reading was ignored."
+                            GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "Location accuracy is not yet good enough. Wait for a clearer fix."
+                            GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden location jump was ignored. Wait for the signal to settle."
+                            GpsBoundaryRecorder.Decision.Invalid -> warning = "An invalid, inaccurate or outdated location reading was ignored."
                             GpsBoundaryRecorder.Decision.TooSoonOrTooClose -> Unit
                         }
                     }
@@ -103,19 +125,52 @@ fun GpsBoundaryMeasurementDialog(
                 @Deprecated("Deprecated in platform API")
                 override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
                 override fun onProviderEnabled(provider: String) { gpsError = null }
-                override fun onProviderDisabled(provider: String) { gpsError = "GPS is turned off. Enable location services." }
+                override fun onProviderDisabled(provider: String) {
+                    if (manager.getProviders(true).none { it == LocationManager.GPS_PROVIDER || it == LocationManager.NETWORK_PROVIDER }) {
+                        gpsError = "Location services are turned off. Enable location on your phone."
+                    }
+                }
             }
             try {
-                if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) gpsError = "GPS is turned off. Enable location services."
-                else {
-                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2_000L, 1f, nextListener, Looper.getMainLooper())
-                    manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.let { latest = it }
-                    listener = nextListener
+                val enabledProviders = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+                    .filter { provider -> runCatching { manager.isProviderEnabled(provider) }.getOrDefault(false) }
+                if (enabledProviders.isEmpty()) {
+                    gpsError = "Location services are turned off. Enable location on your phone."
+                    return
                 }
+                // Warm-start from the best recent cached fix, then listen to both satellite GPS
+                // and network-assisted location. Network fixes help acquisition; the recorder
+                // still rejects any point whose reported accuracy is worse than 15 metres.
+                enabledProviders.mapNotNull { provider ->
+                    runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+                }.filter { GpsFixQuality.isFresh(it.time, System.currentTimeMillis()) }
+                    .sortedBy { if (it.accuracy.isFinite() && it.accuracy > 0f) it.accuracy else Float.MAX_VALUE }
+                    .firstOrNull()?.let { cached ->
+                        latest = cached
+                        latestProvider = cached.provider
+                    }
+                enabledProviders.forEach { provider ->
+                    manager.requestLocationUpdates(provider, 1_500L, 1f, nextListener, Looper.getMainLooper())
+                }
+                listener = nextListener
+                if (enabledProviders.contains(LocationManager.GPS_PROVIDER)) {
+                    val callback = object : android.location.GnssStatus.Callback() {
+                        override fun onSatelliteStatusChanged(status: android.location.GnssStatus) {
+                            satellitesInView = status.satelliteCount
+                            satellitesUsed = (0 until status.satelliteCount).count { status.usedInFix(it) }
+                        }
+                    }
+                    if (runCatching { manager.registerGnssStatusCallback(callback, android.os.Handler(Looper.getMainLooper())) }.getOrDefault(false)) {
+                        gnssCallback = callback
+                    }
+                }
+                gpsError = null
             } catch (_: SecurityException) {
                 gpsError = "Location permission is unavailable. Grant precise location access."
+                stopUpdates()
             } catch (e: Exception) {
-                gpsError = e.message ?: "Unable to start GPS updates."
+                gpsError = e.message ?: "Unable to start location updates."
+                stopUpdates()
             }
         }
         val observer = LifecycleEventObserver { _, event ->
@@ -136,9 +191,10 @@ fun GpsBoundaryMeasurementDialog(
         }
     }
 
-    val fresh = latest?.let { System.currentTimeMillis() - it.time in 0..15_000L } == true
-    val accuracy = latest?.accuracy
-    val ready = fresh && accuracy != null && accuracy <= 15f
+    val nowMillis = System.currentTimeMillis()
+    val fresh = latest?.let { GpsFixQuality.isFresh(it.time, nowMillis) } == true
+    val accuracy = latest?.accuracy?.takeIf { it.isFinite() && it > 0f }
+    val ready = latest?.let { GpsFixQuality.isUsable(it.accuracy, it.time, nowMillis) } == true
     val result = remember(points.size, points.toList()) { runCatching { LandMeasurementCalculator.polygon(points.toList()) }.getOrNull() }
     val polygonError = remember(points.size, points.toList()) {
         if (points.size < 3) "Record at least three distinct boundary points."
@@ -152,19 +208,25 @@ fun GpsBoundaryMeasurementDialog(
             Column(Modifier.heightIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(when {
                     !permission -> "Location permission required"
-                    gpsError != null -> "GPS unavailable"
-                    !fresh -> "Waiting for GPS fix"
-                    !ready -> "GPS accuracy improving"
+                    gpsError != null -> "Location unavailable"
+                    !fresh -> "Acquiring location fix"
+                    !ready -> "Improving location accuracy"
                     recording && paused -> "Measurement paused"
                     restoredDraft && !recording -> "Recovered draft — review and resume when ready"
                     finished -> "Boundary capture finished"
                     recording -> "Recording boundary"
                     points.isNotEmpty() -> "Boundary capture ready"
-                    else -> "GPS ready — stand at the starting boundary point"
+                    else -> "Location ready — stand at the starting boundary point"
                 }, style = MaterialTheme.typography.titleSmall)
                 Text(if (accuracy != null && fresh) "Reported horizontal accuracy: " + String.format(Locale.getDefault(), "%.1f m", accuracy)
-                    else "Waiting for a current location reading", style = MaterialTheme.typography.bodyMedium)
-                if (accuracy != null && accuracy > 15f) Text("Signal is weak. Wait for accuracy of 15 m or better.", color = MaterialTheme.colorScheme.error)
+                    else "Waiting for a recent location reading", style = MaterialTheme.typography.bodyMedium)
+                Text("Source: " + when (latestProvider) {
+                    LocationManager.GPS_PROVIDER -> "Satellite GPS"
+                    LocationManager.NETWORK_PROVIDER -> "Mobile network / Wi-Fi assisted"
+                    else -> "Waiting for provider"
+                } + if (satellitesInView > 0) " · $satellitesUsed/$satellitesInView satellites used" else "", style = MaterialTheme.typography.bodySmall)
+                if (!fresh) Text("Keep the app open with location enabled. A first fix can take longer outdoors.", style = MaterialTheme.typography.bodySmall)
+                if (accuracy != null && accuracy > 15f) Text("Accuracy is currently above 15 m. Boundary points will not be saved until it improves.", color = MaterialTheme.colorScheme.error)
                 gpsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
