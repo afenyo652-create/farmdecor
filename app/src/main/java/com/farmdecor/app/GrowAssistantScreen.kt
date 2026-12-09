@@ -182,11 +182,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 scope.launch {
                     val prepared = mutableListOf<Uri>()
                     var failedCount = 0
+                    var lastPhotoPreparationError: String? = null
                     uris.take(remaining).forEach { uri ->
                         try {
                             prepared += compressGrowPhoto(context, uri)
                         } catch (error: Exception) {
                             Log.e("GrowAssistantPhoto", "Gallery preparation failed; scheme=${uri.scheme}, mime=${runCatching { context.contentResolver.getType(uri) }.getOrNull()}", error)
+                            lastPhotoPreparationError = error.message
                             failedCount++
                         }
                     }
@@ -195,7 +197,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     identificationError = null
                     photoProcessing = false
                     permissionMessage = when {
-                        prepared.isEmpty() -> "We couldn't prepare any of those photos. Please choose another image."
+                        prepared.isEmpty() -> "We couldn't prepare any of those photos. ${lastPhotoPreparationError ?: "Please choose another image."}"
                         failedCount > 0 -> "${failedCount} photo(s) could not be prepared and were not added. ${prepared.size} photo(s) are ready."
                         else -> null
                     }
@@ -218,7 +220,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         permissionMessage = null
                     } catch (error: Exception) {
                         Log.e("GrowAssistantPhoto", "Camera preparation failed", error)
-                        permissionMessage = "We couldn't process that photo. It was not added; please try again."
+                        permissionMessage = "We couldn't process that photo. It was not added. ${error.message ?: "Please try again."}"
                     } finally {
                         identification = null
                         identificationError = null
