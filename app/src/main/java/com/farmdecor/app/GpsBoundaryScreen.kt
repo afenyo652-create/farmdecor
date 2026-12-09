@@ -52,6 +52,7 @@ fun GpsBoundaryMeasurementDialog(
     var unitMenu by remember { mutableStateOf(false) }
     var draftLoaded by remember { mutableStateOf(false) }
     var restoredDraft by remember { mutableStateOf(false) }
+    var boundaryHelpExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         onLoadDraft { draft ->
             if (draft != null) {
@@ -241,9 +242,7 @@ fun GpsBoundaryMeasurementDialog(
                     LocationManager.NETWORK_PROVIDER -> "Mobile network / Wi-Fi assisted"
                     else -> "Waiting for provider"
                 } + if (satellitesInView > 0) " · $satellitesUsed/$satellitesInView satellites used" else "", style = MaterialTheme.typography.bodySmall)
-                if (!ready) Text("Time waiting for a usable fix: ${acquisitionSeconds}s", style = MaterialTheme.typography.bodySmall)
-                if (!fresh) Text("Keep the app open with location enabled. A first fix can take longer outdoors.", style = MaterialTheme.typography.bodySmall)
-                if (accuracy != null && accuracy > 15f) Text("Accuracy is currently above 15 m. Boundary points will not be saved until it improves.", color = MaterialTheme.colorScheme.error)
+                if (!ready) Text("Waiting for a usable location fix · ${acquisitionSeconds}s", style = MaterialTheme.typography.bodySmall)
                 gpsError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -269,12 +268,35 @@ fun GpsBoundaryMeasurementDialog(
                 }
                 if (!draftLoaded) Text("Checking for an unfinished GPS measurement…", style = MaterialTheme.typography.bodySmall)
                 if (restoredDraft) Text("An unfinished measurement was recovered from this device. GPS tracking is paused until you resume.", style = MaterialTheme.typography.bodySmall)
-                Text("Accepted boundary points: " + points.size, style = MaterialTheme.typography.labelLarge)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Accepted boundary points: " + points.size, style = MaterialTheme.typography.labelLarge)
+                    Box {
+                        IconButton(onClick = { boundaryHelpExpanded = true }) { Text("ⓘ") }
+                        DropdownMenu(expanded = boundaryHelpExpanded, onDismissRequest = { boundaryHelpExpanded = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        when {
+                                            points.size == 0 -> "Start at a boundary corner, then walk the full plot boundary. At least 3 distinct points are needed."
+                                            points.size == 1 -> "Record at least 2 more distinct boundary points before you can save this plot."
+                                            points.size == 2 -> "Record at least 1 more distinct boundary point before you can save this plot."
+                                            polygonError != null -> polygonError
+                                            recording -> "Finish or pause boundary recording before saving."
+                                            name.isBlank() -> "Enter a plot name to enable Save plot."
+                                            else -> "Your boundary is ready. Review the area and perimeter, then save the plot."
+                                        } + if (!ready) " Location is still acquiring a usable fix; new boundary points will be accepted when accuracy is 15 m or better." else ""
+                                    )
+                                },
+                                onClick = { boundaryHelpExpanded = false }
+                            )
+                        }
+                    }
+                }
                 if (result != null) {
                     Text("Estimated area: " + String.format(Locale.getDefault(), "%.2f m²", result.areaSquareMetres))
                     Text(String.format(Locale.getDefault(), "%.3f acres · %.3f ha", result.area(LandAreaUnit.ACRES), result.area(LandAreaUnit.HECTARES)))
                     Text("Perimeter: " + String.format(Locale.getDefault(), "%.2f m", result.perimeterMetres))
-                } else Text(polygonError ?: "Continue walking the boundary.")
+                }
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Plot name") }, singleLine = true)
                 Text("Plot type")
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
