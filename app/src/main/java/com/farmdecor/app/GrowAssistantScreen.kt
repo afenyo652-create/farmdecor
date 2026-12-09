@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.util.Log
 import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -184,7 +185,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     uris.take(remaining).forEach { uri ->
                         try {
                             prepared += compressGrowPhoto(context, uri)
-                        } catch (_: Exception) {
+                        } catch (error: Exception) {
+                            Log.e("GrowAssistantPhoto", "Gallery preparation failed; scheme=${uri.scheme}, mime=${runCatching { context.contentResolver.getType(uri) }.getOrNull()}", error)
                             failedCount++
                         }
                     }
@@ -214,7 +216,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         val prepared = compressGrowPhoto(context, uri)
                         selectedPhotos = selectedPhotos + prepared
                         permissionMessage = null
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        Log.e("GrowAssistantPhoto", "Camera preparation failed", error)
                         permissionMessage = "We couldn't process that photo. It was not added; please try again."
                     } finally {
                         identification = null
