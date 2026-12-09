@@ -99,18 +99,16 @@ fun GpsBoundaryMeasurementDialog(
             val nextListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
                     val now = System.currentTimeMillis()
-                    val current = latest
-                    val candidateHasAccuracy = location.accuracy.isFinite() && location.accuracy > 0f
-                    val currentFresh = current != null && GpsFixQuality.isFresh(current.time, now)
-                    val candidateFresh = GpsFixQuality.isFresh(location.time, now)
-                    val candidateIsBetter = current == null || !currentFresh ||
-                        (candidateHasAccuracy && (!current.accuracy.isFinite() || current.accuracy <= 0f ||
-                            location.accuracy <= current.accuracy))
-                    if (!candidateFresh || !candidateIsBetter) return
+                    // Every fresh fix must reach the recorder. Comparing each fix against
+                    // the previous fix's accuracy here can permanently starve recording:
+                    // phones commonly report several consecutive fixes with equal accuracy.
+                    // GpsBoundaryRecorder independently enforces accuracy, distance and
+                    // plausible walking-speed rules before accepting a boundary point.
+                    if (!GpsFixQuality.isFresh(location.time, now)) return
                     latest = location
                     latestProvider = location.provider
                     if (recordingNow && !pausedNow) {
-                        val accuracyValue = if (candidateHasAccuracy) location.accuracy.toDouble() else null
+                        val accuracyValue = if (location.accuracy.isFinite() && location.accuracy > 0f) location.accuracy.toDouble() else null
                         val point = GeoPoint(location.latitude, location.longitude, accuracyValue, location.time)
                         when (recorder.consider(point, location.time)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
