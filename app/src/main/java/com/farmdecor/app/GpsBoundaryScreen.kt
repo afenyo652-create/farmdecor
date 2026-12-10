@@ -44,6 +44,7 @@ fun GpsBoundaryMeasurementDialog(
     var recording by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
+    var confirmStartOver by remember { mutableStateOf(false) }
     val recordingNow by rememberUpdatedState(recording)
     val pausedNow by rememberUpdatedState(paused)
     var gpsError by remember { mutableStateOf<String?>(null) }
@@ -265,7 +266,16 @@ fun GpsBoundaryMeasurementDialog(
                 warning?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!permission) Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Grant location") }
-                    else if (!recording && !finished) Button(enabled = ready && draftLoaded, onClick = {
+                    else if (finished) {
+                        Button(enabled = ready && draftLoaded, onClick = {
+                            recording = true
+                            paused = false
+                            finished = false
+                            restoredDraft = false
+                        }) { Text("Resume") }
+                        OutlinedButton(onClick = { confirmStartOver = true }) { Text("Start over") }
+                    }
+                    else if (!recording) Button(enabled = ready && draftLoaded, onClick = {
                         if (points.isEmpty()) latest?.takeIf { latestIsLiveGps }?.let { loc ->
                             val first = GeoPoint(loc.latitude, loc.longitude, loc.accuracy.toDouble(), loc.time)
                             if (recorder.consider(first, loc.time, loc.elapsedRealtimeNanos) == GpsBoundaryRecorder.Decision.Accepted) {
@@ -367,4 +377,31 @@ fun GpsBoundaryMeasurementDialog(
         },
         dismissButton = { TextButton(onClick = { recording = false; onDismiss() }) { Text("Close") } }
     )
+    if (confirmStartOver) {
+        AlertDialog(
+            onDismissRequest = { confirmStartOver = false },
+            title = { Text("Start a new boundary?") },
+            text = { Text("This will clear the points in the current measurement. You cannot undo this action.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    points.clear()
+                    recorder.reset()
+                    recording = false
+                    paused = false
+                    finished = false
+                    restoredDraft = false
+                    warning = null
+                    gpsAccepted = 0
+                    gpsPoorAccuracy = 0
+                    gpsTooClose = 0
+                    gpsSuspiciousJumps = 0
+                    gpsInvalid = 0
+                    confirmStartOver = false
+                }) { Text("Start over") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmStartOver = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
