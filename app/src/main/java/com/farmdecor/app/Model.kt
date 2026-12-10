@@ -137,7 +137,8 @@ data class LivestockAnimal(
     val birthDate: Long? = null,
     val acquiredDate: Long = System.currentTimeMillis(),
     val status: String = "Active",
-    val notes: String = ""
+    val notes: String = "",
+    @ColumnInfo(defaultValue = "0") val isArchived: Boolean = false
 )
 
 @Entity(
@@ -227,10 +228,91 @@ data class MarketPrice(
     val notes: String = ""
 )
 
+/** A locally saved measured farm plot. Measurements are always stored in metric units. */
+@Entity(
+    foreignKeys = [ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)],
+    indices = [Index("productionUnitId"), Index("updatedAt")]
+)
+data class LandPlot(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val plotType: String = "Field",
+    val shapeType: String,
+    val measurementMethod: String = "MANUAL",
+    val areaSquareMetres: Double,
+    val perimeterMetres: Double,
+    val lengthMetres: Double? = null,
+    val widthMetres: Double? = null,
+    val sideAMetres: Double? = null,
+    val sideBMetres: Double? = null,
+    val sideCMetres: Double? = null,
+    val productionUnitId: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/** Retains original geographic points for future map/GPS measurement methods. */
+@Entity(
+    foreignKeys = [ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("plotId"), Index(value = ["plotId", "sequenceNumber"], unique = true)]
+)
+data class LandBoundaryPoint(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val plotId: Long,
+    val sequenceNumber: Int,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMetres: Double? = null,
+    val recordedAt: Long = System.currentTimeMillis()
+)
+
+
+/** Single recoverable in-progress GPS measurement. Draft points are stored separately for map-ready reuse. */
+@Entity
+data class GpsMeasurementDraft(
+    @PrimaryKey val id: Int = 1,
+    val name: String = "",
+    val plotType: String = "Field",
+    val productionUnitId: Long? = null,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    foreignKeys = [ForeignKey(GpsMeasurementDraft::class, ["id"], ["draftId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("draftId"), Index(value = ["draftId", "sequenceNumber"], unique = true)]
+)
+data class GpsDraftBoundaryPoint(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val draftId: Int = 1,
+    val sequenceNumber: Int,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMetres: Double?,
+    val recordedAt: Long
+)
+
 @Dao interface FarmDao {
-    @Query("SELECT * FROM LivestockAnimal ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
+    @Query("SELECT * FROM GpsMeasurementDraft WHERE id = 1 LIMIT 1") suspend fun gpsDraftOnce(): GpsMeasurementDraft?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveGpsDraft(draft: GpsMeasurementDraft)
+    @Query("SELECT * FROM GpsDraftBoundaryPoint WHERE draftId = 1 ORDER BY sequenceNumber") suspend fun gpsDraftPoints(): List<GpsDraftBoundaryPoint>
+    @Query("DELETE FROM GpsDraftBoundaryPoint WHERE draftId = 1") suspend fun clearGpsDraftPoints()
+    @Insert suspend fun insertGpsDraftPoints(points: List<GpsDraftBoundaryPoint>)
+    @Query("DELETE FROM GpsMeasurementDraft WHERE id = 1") suspend fun deleteGpsDraft()
+    @Query("SELECT * FROM LandPlot ORDER BY updatedAt DESC, id DESC") fun landPlots(): Flow<List<LandPlot>>
+    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?
+    @Insert suspend fun insertLandPlot(plot: LandPlot): Long
+    @Update suspend fun updateLandPlot(plot: LandPlot)
+    @Delete suspend fun deleteLandPlot(plot: LandPlot)
+    @Query("SELECT * FROM LandBoundaryPoint WHERE plotId = :plotId ORDER BY sequenceNumber") suspend fun landBoundaryPoints(plotId: Long): List<LandBoundaryPoint>
+    @Insert suspend fun insertLandBoundaryPoints(points: List<LandBoundaryPoint>)
+    @Query("DELETE FROM LandBoundaryPoint WHERE plotId = :plotId") suspend fun deleteLandBoundaryPoints(plotId: Long)
+
+    @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 0 ORDER BY tag COLLATE NOCASE") fun animals(): Flow<List<LivestockAnimal>>
+    @Query("SELECT * FROM LivestockAnimal WHERE isArchived = 1 ORDER BY tag COLLATE NOCASE") fun archivedAnimals(): Flow<List<LivestockAnimal>>
     @Query("SELECT * FROM AnimalEvent ORDER BY date DESC") fun animalEvents(): Flow<List<AnimalEvent>>
     @Query("SELECT * FROM LivestockAnimal") suspend fun animalsOnce(): List<LivestockAnimal>
+    @Query("SELECT * FROM LivestockAnimal WHERE id = :animalId LIMIT 1") suspend fun animalOnce(animalId: Long): LivestockAnimal?
     @Query("SELECT * FROM AnimalEvent") suspend fun animalEventsOnce(): List<AnimalEvent>
     @Insert suspend fun insertAnimal(animal: LivestockAnimal): Long
     @Update suspend fun updateAnimal(animal: LivestockAnimal)
@@ -261,6 +343,7 @@ data class MarketPrice(
     @Query("SELECT * FROM InventoryMovement WHERE inventoryItemId = :itemId ORDER BY date DESC") fun inventoryMovements(itemId: Long): Flow<List<InventoryMovement>>
     @Insert suspend fun insertInventoryMovement(movement: InventoryMovement)
     @Query("SELECT * FROM FarmTask") suspend fun tasksOnce(): List<FarmTask>
+    @Query("SELECT * FROM FarmTask WHERE id = :taskId LIMIT 1") suspend fun taskOnce(taskId: Long): FarmTask?
     @Query("SELECT * FROM InventoryItem") suspend fun inventoryOnce(): List<InventoryItem>
     @Query("SELECT * FROM InventoryItem WHERE id = :itemId LIMIT 1") suspend fun inventoryItemOnce(itemId: Long): InventoryItem?
     @Query("SELECT * FROM ProductionUnit") suspend fun unitsOnce(): List<ProductionUnit>
@@ -303,13 +386,13 @@ data class MarketPrice(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class], version = 12, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class], version = 15, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { inst = it } }
     }
 }
 
@@ -427,4 +510,35 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
 /** v11 -> v12: stock movements can say which activity the stock was used for. */
 val MIGRATION_11_12 = object : Migration(11, 12) {
     override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE InventoryMovement ADD COLUMN activityId INTEGER") }
+}
+
+
+/** v12 -> v13 archives individual livestock records without deleting their dated event history. */
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE LivestockAnimal ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+
+/** v13 -> v14 adds local land plots and retained boundary points; all existing farm data is preserved. */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS LandPlot (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, plotType TEXT NOT NULL, shapeType TEXT NOT NULL, measurementMethod TEXT NOT NULL, areaSquareMetres REAL NOT NULL, perimeterMetres REAL NOT NULL, lengthMetres REAL, widthMetres REAL, sideAMetres REAL, sideBMetres REAL, sideCMetres REAL, productionUnitId INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_productionUnitId ON LandPlot(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_updatedAt ON LandPlot(updatedAt)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS LandBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, plotId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(plotId) REFERENCES LandPlot(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId ON LandBoundaryPoint(plotId)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId_sequenceNumber ON LandBoundaryPoint(plotId, sequenceNumber)")
+    }
+}
+
+/** v14 -> v15: persist an unfinished GPS boundary independently from saved plots. */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS GpsMeasurementDraft (id INTEGER NOT NULL, name TEXT NOT NULL, plotType TEXT NOT NULL, productionUnitId INTEGER, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS GpsDraftBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, draftId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(draftId) REFERENCES GpsMeasurementDraft(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_GpsDraftBoundaryPoint_draftId ON GpsDraftBoundaryPoint(draftId)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_GpsDraftBoundaryPoint_draftId_sequenceNumber ON GpsDraftBoundaryPoint(draftId, sequenceNumber)")
+    }
 }

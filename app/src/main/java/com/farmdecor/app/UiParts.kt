@@ -30,7 +30,7 @@ fun weatherEmoji(d: Day) = if (d.chance >= 60 || d.rain >= 10) "🌧️" else if
     Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(label, style = MaterialTheme.typography.labelMedium) } }
 
 @Composable fun SummaryCard(count: Int, spentP: Long, earnedP: Long) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
+    FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)) {
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             Stat("$count", stringResource(R.string.activities)); Stat(money(spentP), stringResource(R.string.spent)); Stat(money(earnedP), stringResource(R.string.income)) } } }
 

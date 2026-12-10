@@ -24,6 +24,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
     val activities by vm.activities.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
     val animals by vm.animals.collectAsStateWithLifecycle()
+    val archivedAnimals by vm.archivedAnimals.collectAsStateWithLifecycle()
     val events by vm.animalEvents.collectAsStateWithLifecycle()
     val livestockActivities = activities.filter { it.type == ActivityType.LIVESTOCK }
     var selectedActivityId by remember(livestockActivities) { mutableLongStateOf(livestockActivities.firstOrNull()?.id ?: 0L) }
@@ -33,13 +34,14 @@ fun LivestockRegistry(vm: FarmViewModel) {
     var editingAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
     var showAnimalForm by remember { mutableStateOf(false) }
     var eventAnimal by remember { mutableStateOf<LivestockAnimal?>(null) }
+    var eventToDelete by remember { mutableStateOf<AnimalEvent?>(null) }
     val dateFormat = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Individual livestock records", style = MaterialTheme.typography.titleLarge)
         Text("Give each animal a unique tag and keep its own identity, location and dated history. This is separate from batch-level production totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (livestockActivities.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) { Text("The animal register is for livestock such as cattle, goats, sheep and pigs. Add an activity of type Livestock in My Farm first.", Modifier.padding(14.dp)) }
+            FarmCard(Modifier.fillMaxWidth()) { Text("The animal register is for livestock such as cattle, goats, sheep and pigs. Add an activity of type Livestock in My Farm first.", Modifier.padding(14.dp)) }
             return@Column
         }
         Box {
@@ -56,7 +58,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
         selectedAnimals.forEach { animal ->
             val unitName = units.firstOrNull { it.id == animal.productionUnitId }?.name
             val animalEvents = events.filter { it.animalId == animal.id }.sortedByDescending { it.date }
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleMedium)
                     Text(listOfNotNull(animal.species.takeIf { it.isNotBlank() }, animal.sex, animal.status, unitName).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
@@ -65,7 +67,7 @@ fun LivestockRegistry(vm: FarmViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { editingAnimal = animal; showAnimalForm = true }) { Text("Edit") }
                         TextButton(onClick = { eventAnimal = animal }) { Text("Add event") }
-                        TextButton(onClick = { vm.deleteAnimal(animal) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { vm.archiveAnimal(animal) }) { Text("Archive") }
                     }
                     if (animalEvents.isNotEmpty()) {
                         HorizontalDivider()
@@ -77,9 +79,25 @@ fun LivestockRegistry(vm: FarmViewModel) {
                                     val measure = if (event.quantity > 0.0) " · ${fmt(event.quantity)} ${event.unit}" else ""
                                     Text(event.details + measure + if (event.notes.isNotBlank()) " · ${event.notes}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                TextButton(onClick = { vm.deleteAnimalEvent(event) }) { Text("Remove") }
+                                TextButton(onClick = { eventToDelete = event }) { Text("Remove") }
                             }
                         }
+                    }
+                }
+            }
+        }
+        val selectedArchivedAnimals = archivedAnimals.filter { it.activityId == selectedActivityId }
+        if (selectedArchivedAnimals.isNotEmpty()) {
+            Text("Archived animals · ${selectedArchivedAnimals.size}", style = MaterialTheme.typography.titleMedium)
+            Text("Archived records are hidden from the active register. Their event history remains saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            selectedArchivedAnimals.forEach { animal ->
+                FarmCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${animal.tag}${animal.name.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.titleSmall)
+                            Text("${animal.species} · ${animal.status}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { vm.restoreAnimal(animal) }) { Text("Restore") }
                     }
                 }
             }
@@ -143,10 +161,18 @@ fun LivestockRegistry(vm: FarmViewModel) {
             }
         }, confirmButton = { TextButton(enabled = parseOptionalDate(eventDate) != null && (quantity.isBlank() || (quantity.toDoubleOrNull()?.let { it.isFinite() && it >= 0 } == true)), onClick = {
             vm.addAnimalEvent(AnimalEvent(animalId = animal.id, eventType = type, date = parseOptionalDate(eventDate) ?: System.currentTimeMillis(), quantity = quantity.toDoubleOrNull() ?: 0.0, unit = unit.trim(), details = details.trim(), notes = notes.trim()))
-            if (type == "Death") vm.updateAnimal(animal.copy(status = "Deceased"))
-            if (type == "Sale") vm.updateAnimal(animal.copy(status = "Sold"))
             eventAnimal = null
         }) { Text("Save event") } }, dismissButton = { TextButton(onClick = { eventAnimal = null }) { Text("Cancel") } })
+    }
+
+    eventToDelete?.let { event ->
+        AlertDialog(
+            onDismissRequest = { eventToDelete = null },
+            title = { Text("Remove livestock event?") },
+            text = { Text("This permanently removes the ${event.eventType.lowercase()} entry from this animal's history.") },
+            confirmButton = { TextButton(onClick = { vm.deleteAnimalEvent(event); eventToDelete = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { eventToDelete = null }) { Text("Cancel") } }
+        )
     }
 }
 

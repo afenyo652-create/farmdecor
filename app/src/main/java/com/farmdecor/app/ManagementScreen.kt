@@ -89,7 +89,7 @@ private fun ProductionUnitsEditor(vm: FarmViewModel) {
         if (units.isEmpty()) Text("No production units yet. Add a field, poultry house, pond, tank or other production location.")
         units.forEach { unit ->
             val activity = acts.find { it.id == unit.activityId }
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(unit.name, style = MaterialTheme.typography.titleMedium)
                     Text("${unit.unitType} · ${activity?.name ?: "Unassigned activity"}")
@@ -143,7 +143,7 @@ private fun TasksEditor(vm: FarmViewModel) {
         Text("Use tasks to plan farm work. Crop stages can be recorded here and linked to an enterprise or production unit.", style = MaterialTheme.typography.bodySmall)
         if (tasks.isEmpty()) Text("No tasks scheduled yet.")
         tasks.sortedWith(compareBy<FarmTask> { it.completed }.thenBy { it.dueDate }).forEach { task ->
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = task.completed, onCheckedChange = { vm.completeTask(task, it) })
                     Column(Modifier.weight(1f)) {
@@ -183,7 +183,7 @@ private fun TasksEditor(vm: FarmViewModel) {
                     OutlinedButton(onClick = { showDate = true }, modifier = Modifier.weight(1f)) { Text(SimpleDateFormat("EEE d MMM yyyy", Locale.getDefault()).format(Date(due))) }
                     OutlinedButton(onClick = { showTime = true }) { Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(due))) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Remind me"); Text("A notification when the task is due. It can arrive a few minutes late.", style = MaterialTheme.typography.bodySmall) }
+                    Column(Modifier.weight(1f)) { Text("Remind me"); Text("Android may delay notifications, especially when battery saver is active.", style = MaterialTheme.typography.bodySmall) }
                     Switch(checked = reminderOn, onCheckedChange = { reminderOn = it }) }
                 if (acts.isNotEmpty()) Box { OutlinedButton(onClick = { menu = true }) { Text(acts.find { it.id == selected }?.name ?: "No linked activity") }; DropdownMenu(menu, { menu = false }) { DropdownMenuItem(text = { Text("No linked activity") }, onClick = { selected = 0L; selectedUnit = 0L; menu = false }); acts.forEach { a -> DropdownMenuItem(text = { Text(a.name) }, onClick = { selected = a.id; selectedUnit = 0L; menu = false }) } } }
                 Box { OutlinedButton(onClick = { repeatMenu = true }) { Text(if (repeatRule == "NONE") "Does not repeat" else "Repeats ${repeatRule.lowercase()}") }; DropdownMenu(repeatMenu, { repeatMenu = false }) { listOf("NONE", "DAILY", "WEEKLY", "MONTHLY").forEach { r -> DropdownMenuItem(text = { Text(if (r == "NONE") "Does not repeat" else "Every ${r.lowercase().replaceFirstChar { it.uppercase() }}") }, onClick = { repeatRule = r; repeatMenu = false }) } } }
@@ -218,7 +218,7 @@ private fun InventoryEditor(vm: FarmViewModel) {
         if (items.isEmpty()) Text("No inventory items yet.")
         items.forEach { item ->
             val low = item.reorderLevel > 0 && item.quantity <= item.reorderLevel
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = if (low) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant)) {
+            FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = if (low) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(item.name, style = MaterialTheme.typography.titleSmall)
                     Text("${item.category} · ${item.quantity} ${item.unit}")
@@ -237,7 +237,7 @@ private fun InventoryEditor(vm: FarmViewModel) {
             Text("Archived items (${archivedItems.size})", style = MaterialTheme.typography.titleSmall)
             Text("Archived supplies are hidden from active stock and low-stock views. Their balances and movement history are retained.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             archivedItems.forEach { item ->
-                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(item.name, style = MaterialTheme.typography.titleSmall)
                         Text("${item.category} · ${item.quantity} ${item.unit}")
@@ -361,7 +361,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Finance & trade", style = MaterialTheme.typography.titleLarge)
         Text("Track farm sales, costs, buyers, suppliers, budgets and local market observations.", style = MaterialTheme.typography.bodySmall)
-        Card(Modifier.fillMaxWidth()) {
+        FarmCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("Cash movement · $month", style = MaterialTheme.typography.titleMedium)
                 Text("Sales recorded: ${ghs(monthSummary.salesValuePesewas)} · Other income: ${ghs(monthSummary.incomeValuePesewas)}")
@@ -394,7 +394,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
         visible.forEach { e ->
             val party = parties.firstOrNull { it.id == e.partyId }
             val outstanding = (e.amountPesewas - e.paidPesewas).coerceAtLeast(0)
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(e.description.ifBlank { e.category }, style = MaterialTheme.typography.titleSmall)
                     Text("${e.entryType} · ${e.category} · ${SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(e.date))}", style = MaterialTheme.typography.bodySmall)
@@ -424,7 +424,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
             val linked = entries.filter { it.activityId == activity.id }
             val salesValue = linked.filter { it.entryType in listOf("SALE", "INCOME") }.sumOf { it.amountPesewas }
             val costValue = linked.filter { it.entryType in listOf("PURCHASE", "EXPENSE") }.sumOf { it.amountPesewas }
-            if (linked.isNotEmpty()) Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
+            if (linked.isNotEmpty()) FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
                 Text(activity.name, style = MaterialTheme.typography.titleSmall)
                 Text("Recorded sales / income: ${ghs(salesValue)}")
                 Text("Recorded purchases / expenses: ${ghs(costValue)}")
@@ -447,7 +447,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
                 .map { it.metric.trim() to it.unit.trim() }.distinct().sortedWith(compareBy<Pair<String, String>> { it.first }.thenBy { it.second })
             val selected = selectedOutputByBatch[batch.id]
             val reports = if (selected != null) batchProfitabilityReports(batch.id, entries, productionLogs, selected.first, selected.second) else emptyList()
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(batch.name, style = MaterialTheme.typography.titleSmall)
                 Box {
                     OutlinedButton(onClick = { outputMenuBatchId = if (outputMenuBatchId == batch.id) 0L else batch.id }, enabled = measures.isNotEmpty()) {
@@ -473,7 +473,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
         Text("For reliable results, link every sale and relevant cost to the same batch, mark only consumed/recognised costs, and select an additive output measure (for example kg harvested or eggs collected). Do not select averages, per-animal weights, feed used or water-quality readings as total output. Purchases are excluded by default because stock purchases are not necessarily costs consumed in that batch.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Buyers & suppliers (${parties.size})", style = MaterialTheme.typography.titleMedium)
         parties.forEach { party ->
-            Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            FarmCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(party.name, style = MaterialTheme.typography.titleSmall); Text("${party.role} · ${party.phone} · ${party.location}", style = MaterialTheme.typography.bodySmall) }
                 TextButton(onClick = { vm.deleteParty(party) }) { Text("Delete") }
             } }
@@ -481,7 +481,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
         Text("Budgets", style = MaterialTheme.typography.titleMedium)
         budgets.sortedByDescending { it.month }.forEach { b ->
             val actual = entries.filter { it.entryType in listOf("PURCHASE", "EXPENSE") && it.category.equals(b.category, true) && SimpleDateFormat("yyyy-MM", Locale.US).format(Date(it.date)) == b.month }.sumOf { it.amountPesewas }
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
+            FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
                 Text("${b.category} · ${b.month}", style = MaterialTheme.typography.titleSmall)
                 Text("Budget ${ghs(b.budgetPesewas)} · Recorded costs ${ghs(actual)}")
                 Text("Remaining ${ghs(b.budgetPesewas - actual)}")
@@ -490,7 +490,7 @@ private fun FinanceAndTrade(vm: FarmViewModel) {
         }
         Text("Market price observations", style = MaterialTheme.typography.titleMedium)
         prices.sortedByDescending { it.observedAt }.forEach { price ->
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
+            FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
                 Text(price.commodity, style = MaterialTheme.typography.titleSmall)
                 Text("${ghs(price.pricePesewas)} / ${price.unit} · ${price.market}")
                 Text("Source: ${price.source} · ${SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(price.observedAt))}", style = MaterialTheme.typography.bodySmall)

@@ -96,10 +96,10 @@ fun ProductionManagement(vm: FarmViewModel) {
         Text("Record measurements specific to each farm enterprise. These records complement your existing income, expense, stock and harvest entries.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (activities.isNotEmpty()) FarmProductionDashboard(activities, batches, units, logs, df)
         if (activities.isEmpty()) {
-            Card(Modifier.fillMaxWidth()) { Text("Create a farm activity in My Farm before recording production measurements.", Modifier.padding(14.dp)) }
+            FarmCard(Modifier.fillMaxWidth()) { Text("Create a farm activity in My Farm before recording production measurements.", Modifier.padding(14.dp)) }
             return@Column
         }
-        Card(Modifier.fillMaxWidth()) {
+        FarmCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("New production record", style = MaterialTheme.typography.titleMedium)
                 Box { OutlinedButton(onClick = { activityMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(selectedActivity?.name ?: "Choose enterprise") }; DropdownMenu(activityMenu, { activityMenu = false }) { activities.forEach { a -> DropdownMenuItem(text = { Text("${a.name} · ${a.type.label}") }, onClick = { selectedActivityId = a.id; activityMenu = false }) } } }
@@ -131,7 +131,7 @@ fun ProductionManagement(vm: FarmViewModel) {
         val activeBatchRecords = records.filter { it.batchId == selectedBatchId }
         val indicators = selectedActivity?.let { calculateEnterpriseIndicators(it.type, selectedBatchLogs, activeBatchRecords, relevantUnits) }.orEmpty()
         if (indicators.isEmpty()) Text("Record the required production measurements and opening stock or production-area details to unlock performance indicators. Indicators are shown only when their inputs are available.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else indicators.forEach { indicator -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(indicator.title, style = MaterialTheme.typography.titleSmall); Text(indicator.value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary); Text(indicator.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
+        else indicators.forEach { indicator -> FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(indicator.title, style = MaterialTheme.typography.titleSmall); Text(indicator.value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary); Text(indicator.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } }
 
         Text("Performance summaries", style = MaterialTheme.typography.titleMedium)
         val grouped = filteredLogs.groupBy { ProductionSummaryKey(it.activityId, it.batchId, it.productionUnitId, it.metric, it.unit) }
@@ -140,7 +140,7 @@ fun ProductionManagement(vm: FarmViewModel) {
             val activityName = activities.firstOrNull { it.id == key.activityId }?.name ?: "Farm activity"
             val batchName = batches.firstOrNull { it.id == key.batchId }?.name
             val productionUnitName = units.firstOrNull { it.id == key.productionUnitId }?.name
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(listOfNotNull(activityName, batchName, productionUnitName).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary); Text(key.metric, style = MaterialTheme.typography.titleSmall); Text("${fmt(rows.sumOf { it.quantity })} ${key.unit} recorded · ${rows.size} entries"); Text("Latest: ${df.format(Date(rows.maxOf { it.recordedAt }))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+            FarmCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) { Text(listOfNotNull(activityName, batchName, productionUnitName).joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary); Text(key.metric, style = MaterialTheme.typography.titleSmall); Text("${fmt(rows.sumOf { it.quantity })} ${key.unit} recorded · ${rows.size} entries"); Text("Latest: ${df.format(Date(rows.maxOf { it.recordedAt }))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
         }
 
         Text("Production entries", style = MaterialTheme.typography.titleMedium)
@@ -149,7 +149,7 @@ fun ProductionManagement(vm: FarmViewModel) {
             val activityName = activities.firstOrNull { it.id == log.activityId }?.name ?: "Farm activity"
             val batchName = batches.firstOrNull { it.id == log.batchId }?.name
             val productionUnitName = units.firstOrNull { it.id == log.productionUnitId }?.name
-            Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            FarmCard(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) { Text(log.metric, style = MaterialTheme.typography.titleSmall); Text("${listOfNotNull(activityName, batchName, productionUnitName).joinToString(" · ")} · ${fmt(log.quantity)} ${log.unit}"); Text(df.format(Date(log.recordedAt)) + if (log.notes.isNotBlank()) " · ${log.notes}" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Column { TextButton(onClick = { editing = log; editQuantity = log.quantity.toString(); editUnit = log.unit; editNotes = log.notes }) { Text("Edit") }; TextButton(onClick = { vm.deleteProductionLog(log) }) { Text("Delete", color = MaterialTheme.colorScheme.error) } }
             } }
@@ -202,7 +202,7 @@ fun ProductionManagement(vm: FarmViewModel) {
 
 @Composable
 private fun InsightCard(title: String, message: String) {
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+    FarmCard(Modifier.fillMaxWidth(), colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(message, style = MaterialTheme.typography.bodyMedium) }
     }
 }
@@ -228,7 +228,7 @@ private fun FarmProductionDashboard(
             DashboardNumberCard("Entries · 30 days", recent.size.toString(), Modifier.weight(1f))
             DashboardNumberCard("Total records", logs.size.toString(), Modifier.weight(1f))
         }
-        Card(Modifier.fillMaxWidth()) {
+        FarmCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Latest recorded measurement", style = MaterialTheme.typography.titleSmall)
                 if (latest == null) Text("No production measurements have been recorded yet.", style = MaterialTheme.typography.bodySmall)
@@ -243,7 +243,7 @@ private fun FarmProductionDashboard(
         activities.forEach { activity ->
             val entries = recent.filter { it.activityId == activity.id }
             val latestForActivity = logs.filter { it.activityId == activity.id }.maxByOrNull { it.recordedAt }
-            Card(Modifier.fillMaxWidth()) {
+            FarmCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(activity.name, style = MaterialTheme.typography.titleSmall)
                     Text("${activity.type.label} · ${entries.size} new record(s) in the last 30 days", style = MaterialTheme.typography.bodyMedium)
@@ -269,7 +269,7 @@ private fun FarmProductionDashboard(
                 val productionUnitName = units.firstOrNull { it.id == key.productionUnitId }?.name
                 val change = if (previousTotal == 0.0) null else ((currentTotal - previousTotal) / previousTotal) * 100.0
                 val comparisonText = change?.let { "${if (it > 0) "+" else ""}${String.format(Locale.getDefault(), "%.1f", it)}%" } ?: "No previous baseline"
-                Card(Modifier.fillMaxWidth()) {
+                FarmCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(listOfNotNull(name, batchName, productionUnitName, metric).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
                         Text("${fmt(currentTotal)} $unit vs ${fmt(previousTotal)} $unit")
@@ -284,7 +284,7 @@ private fun FarmProductionDashboard(
 
 @Composable
 private fun DashboardNumberCard(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier) {
+    FarmCard(modifier) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(value, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

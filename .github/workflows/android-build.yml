@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - main
+      - 'fix/**'
+      - 'feature/**'
   pull_request:
     branches:
       - main
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
@@ -34,17 +37,11 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Build debug APK and run unit tests
-        run: ./gradlew --no-daemon clean testDebugUnitTest assembleDebug
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon clean assembleDebug
 
-      - name: Upload Room schema snapshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: farmdecor-room-schema
-          path: app/schemas/**/*.json
-          if-no-files-found: warn
-          retention-days: 30
-
+      # Publish the installable APK before running tests. A test dependency
+      # download or test failure must not hide an otherwise valid debug build.
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
@@ -52,3 +49,14 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload Room schema snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: farmdecor-room-schema
+          path: app/schemas/**/*.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Run unit tests
+        run: ./gradlew --no-daemon testDebugUnitTest

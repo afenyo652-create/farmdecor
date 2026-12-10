@@ -7,18 +7,87 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.*
 
 /** All database access goes through here, so screens never touch Room directly. */
 class FarmRepository(private val db: FarmDb) {
     private val dao = db.dao()
+    private val gpsDraftWriteMutex = Mutex()
+    val landPlots = dao.landPlots()
+    suspend fun saveLandPlot(plot: LandPlot) = db.withTransaction {
+        require(plot.name.isNotBlank()) { "Enter a name for this plot." }
+        require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
+        require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
+        if (plot.productionUnitId != null) require(dao.unitsOnce().any { it.id == plot.productionUnitId }) {
+            "The selected production unit no longer exists."
+        }
+        val now = System.currentTimeMillis()
+        if (plot.id == 0L) dao.insertLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
+        else {
+            require(dao.landPlotOnce(plot.id) != null) { "This plot no longer exists." }
+            dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
+        }
+    }
+    suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? = gpsDraftWriteMutex.withLock {
+        db.withTransaction {
+            val draft = dao.gpsDraftOnce() ?: return@withTransaction null
+            val points = dao.gpsDraftPoints().map { GeoPoint(it.latitude, it.longitude, it.accuracyMetres, it.recordedAt) }
+            draft to points
+        }
+    }
+    suspend fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) {
+        gpsDraftWriteMutex.withLock {
+            db.withTransaction {
+                require(points.size <= 10000) { "This GPS measurement contains too many points." }
+                dao.saveGpsDraft(draft.copy(id = 1, updatedAt = System.currentTimeMillis()))
+                dao.clearGpsDraftPoints()
+                if (points.isNotEmpty()) dao.insertGpsDraftPoints(points.mapIndexed { index, point ->
+                    GpsDraftBoundaryPoint(sequenceNumber = index, latitude = point.latitude, longitude = point.longitude,
+                        accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: System.currentTimeMillis())
+                })
+            }
+        }
+    }
+    suspend fun clearGpsDraft() = db.withTransaction {
+        dao.deleteGpsDraft()
+    }
+    suspend fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>) = gpsDraftWriteMutex.withLock { db.withTransaction {
+        require(plot.name.isNotBlank()) { "Enter a name for this plot." }
+        require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
+        require(plot.perimeterMetres.isFinite() && plot.perimeterMetres > 0.0)
+        LandMeasurementCalculator.validatePolygon(points)
+        if (plot.productionUnitId != null) require(dao.unitsOnce().any { it.id == plot.productionUnitId }) {
+            "The selected production unit no longer exists."
+        }
+        val now = System.currentTimeMillis()
+        val plotId = if (plot.id == 0L) {
+            dao.insertLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+        } else {
+            require(dao.landPlotOnce(plot.id) != null) { "This plot no longer exists." }
+            dao.updateLandPlot(plot.copy(name = plot.name.trim(), measurementMethod = "GPS", shapeType = "POLYGON", updatedAt = now))
+            plot.id
+        }
+        dao.deleteLandBoundaryPoints(plotId)
+        dao.insertLandBoundaryPoints(points.mapIndexed { index, point ->
+            LandBoundaryPoint(plotId = plotId, sequenceNumber = index, latitude = point.latitude,
+                longitude = point.longitude, accuracyMetres = point.accuracyMetres, recordedAt = point.timestamp ?: now)
+        })
+        // Saving the plot and clearing its recovery draft are one atomic operation.
+        dao.deleteGpsDraft()
+    } }
+    suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
+        dao.deleteLandPlot(plot)
+    }
     val productionLogs = dao.productionLogs()
     val parties = dao.parties()
     val financeEntries = dao.financeEntries()
     val budgets = dao.budgets()
     val marketPrices = dao.marketPrices()
     val animals = dao.animals()
+    val archivedAnimals = dao.archivedAnimals()
     val animalEvents = dao.animalEvents()
     suspend fun addAnimal(animal: LivestockAnimal) = db.withTransaction {
         require(animal.tag.isNotBlank() && dao.animalsOnce().none { it.activityId == animal.activityId && it.tag.equals(animal.tag.trim(), true) })
@@ -30,8 +99,23 @@ class FarmRepository(private val db: FarmDb) {
         if (animal.productionUnitId != null) require(dao.unitsOnce().any { it.id == animal.productionUnitId && it.activityId == animal.activityId })
         dao.updateAnimal(animal.copy(tag = animal.tag.trim()))
     }
-    suspend fun deleteAnimal(animal: LivestockAnimal) = dao.deleteAnimal(animal)
-    suspend fun addAnimalEvent(event: AnimalEvent) { require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0); dao.insertAnimalEvent(event) }
+    suspend fun archiveAnimal(animal: LivestockAnimal) = db.withTransaction {
+        val current = dao.animalOnce(animal.id) ?: throw IllegalArgumentException("Animal record no longer exists")
+        if (!current.isArchived) dao.updateAnimal(current.copy(isArchived = true))
+    }
+    suspend fun restoreAnimal(animal: LivestockAnimal) = db.withTransaction {
+        val current = dao.animalOnce(animal.id) ?: throw IllegalArgumentException("Animal record no longer exists")
+        if (current.isArchived) dao.updateAnimal(current.copy(isArchived = false))
+    }
+    suspend fun addAnimalEvent(event: AnimalEvent) = db.withTransaction {
+        require(event.eventType.isNotBlank() && event.quantity.isFinite() && event.quantity >= 0.0)
+        val animal = dao.animalOnce(event.animalId) ?: throw IllegalArgumentException("Animal record no longer exists")
+        dao.insertAnimalEvent(event)
+        when (event.eventType) {
+            "Death" -> dao.updateAnimal(animal.copy(status = "Deceased"))
+            "Sale" -> dao.updateAnimal(animal.copy(status = "Sold"))
+        }
+    }
     suspend fun deleteAnimalEvent(event: AnimalEvent) = dao.deleteAnimalEvent(event)
     suspend fun saveParty(party: TradingParty) { require(party.name.isNotBlank() && party.role in listOf("BUYER", "SUPPLIER", "BOTH")); if (party.id == 0L) dao.insertParty(party) else dao.updateParty(party) }
     suspend fun deleteParty(party: TradingParty) = dao.deleteParty(party)
@@ -83,7 +167,10 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun updateTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
-        dao.updateTask(task)
+        db.withTransaction {
+            require(!isDuplicateTask(dao.tasksOnce(), task)) { "An identical unfinished task already exists" }
+            dao.updateTask(task)
+        }
     }
     suspend fun deleteTask(task: FarmTask) = dao.deleteTask(task)
     suspend fun completeTask(task: FarmTask, completed: Boolean) = db.withTransaction {
@@ -91,8 +178,8 @@ class FarmRepository(private val db: FarmDb) {
         if (completed) {
             val nextDate = nextRecurringDueDate(task.dueDate, task.repeatRule)
             if (nextDate != null) {
-                val alreadyExists = dao.tasksOnce().any { it.title == task.title && it.dueDate == nextDate && it.repeatRule == task.repeatRule && it.activityId == task.activityId && it.productionUnitId == task.productionUnitId }
-                if (!alreadyExists) dao.insertTask(task.copy(id = 0, dueDate = nextDate, completed = false))
+                val nextTask = task.copy(id = 0, dueDate = nextDate, completed = false)
+                if (!isDuplicateTask(dao.tasksOnce(), nextTask)) dao.insertTask(nextTask)
             }
         }
     }
@@ -152,6 +239,34 @@ class FarmRepository(private val db: FarmDb) {
         val t = templatesFor(type).firstOrNull { it.effect == StockEffect.ADD }
         if (t != null && count > 0.0 && count.isFinite()) dao.insertRecord(FarmRecord(batchId = bid, kind = t.kind, templateId = t.id, label = t.label,
             amountPesewas = 0, quantity = count, unit = t.unit, note = "Starting count", date = System.currentTimeMillis()))
+    }
+    /** Adds a confirmed Grow Assistant identification to the existing Crops/Garden model in one transaction. */
+    suspend fun addIdentifiedPlantToFarm(plantName: String, existingActivityId: Long?, newActivityType: ActivityType) = db.withTransaction {
+        val cleanName = plantName.trim()
+        require(cleanName.isNotBlank()) { "Plant name is required" }
+        require(newActivityType == ActivityType.CROPS || newActivityType == ActivityType.GARDEN) { "Choose a Crops or Garden activity" }
+        val allowedTypes = setOf(ActivityType.CROPS, ActivityType.GARDEN)
+        val target = if (existingActivityId != null) {
+            dao.activitiesOnce().firstOrNull { it.id == existingActivityId && it.type in allowedTypes }
+                ?: throw IllegalArgumentException("The selected farm activity is no longer available")
+        } else {
+            val activityName = if (newActivityType == ActivityType.CROPS) "My Crops" else "My Garden"
+            val id = dao.insertActivity(FarmActivity(name = activityName, type = newActivityType))
+            dao.insertBatch(Batch(activityId = id, name = defaultBatchName(newActivityType), startDate = System.currentTimeMillis()))
+            FarmActivity(id = id, name = activityName, type = newActivityType)
+        }
+        require(dao.unitsOnce().none { it.activityId == target.id && it.unitType == "Plant" && it.name.equals(cleanName, ignoreCase = true) }) {
+            "This plant is already listed in the selected activity"
+        }
+        dao.insertProductionUnit(
+            ProductionUnit(
+                activityId = target.id,
+                name = cleanName,
+                unitType = "Plant",
+                varietySpeciesBreed = cleanName,
+                notes = "Added from Grow Assistant"
+            )
+        )
     }
     suspend fun addBatch(activityId: Long, name: String) { dao.insertBatch(Batch(activityId = activityId, name = name, startDate = System.currentTimeMillis())) }
     suspend fun saveRecord(r: FarmRecord) { require(r.label.isNotBlank() && r.amountPesewas >= 0 && r.quantity.isFinite() && r.quantity >= 0.0); templateById(r.templateId)?.let { require(it.kind == r.kind) }; if (r.id == 0L) dao.insertRecord(r) else dao.updateRecord(r) }
@@ -262,7 +377,7 @@ class FarmRepository(private val db: FarmDb) {
             // Preserve the local animal profile when its tag already exists.
             val animal = if (found != null) {
                 skipped++; found
-            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes")).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
+            } else LivestockAnimal(activityId = activityId, productionUnitId = unitId, tag = tag, name = row.optString("name"), species = row.optString("species"), sex = row.optString("sex", "Unknown"), birthDate = if (row.isNull("birthDate")) null else row.optLong("birthDate"), acquiredDate = row.optLong("acquiredDate"), status = row.optString("status", "Active"), notes = row.optString("notes"), isArchived = row.optBoolean("isArchived", false)).let { it.copy(id = dao.insertAnimal(it)) }.also { existingAnimals.add(it); added++ }
             animalMap[oldId] = animal.id
         }
         val existingAnimalEvents = dao.animalEventsOnce().toMutableList()
@@ -398,8 +513,10 @@ class FarmRepository(private val db: FarmDb) {
 
 class FarmViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = FarmRepository(FarmDb.get(app))
+    private val addIdentifiedPlantMutex = Mutex()
     private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.state() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val productionLogs = repo.productionLogs.state()
+    val landPlots = repo.landPlots.state()
     val parties = repo.parties.state()
     val financeEntries = repo.financeEntries.state()
     val budgets = repo.budgets.state()
@@ -416,6 +533,22 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val hasActivities = repo.activities.map<List<FarmActivity>, Boolean?> { it.isNotEmpty() }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val activities = repo.activities.state(); val batches = repo.batches.state(); val records = repo.records.state()
     private fun <T> kotlinx.coroutines.flow.Flow<T>.stateOne() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
+    }
+    fun loadGpsDraft(onLoaded: (Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) = viewModelScope.launch {
+        runCatching { repo.loadGpsDraft() }.onSuccess(onLoaded)
+    }
+    fun persistGpsDraft(draft: GpsMeasurementDraft, points: List<GeoPoint>) = viewModelScope.launch {
+        runCatching { repo.persistGpsDraft(draft, points) }
+    }
+    fun clearGpsDraft() = viewModelScope.launch { runCatching { repo.clearGpsDraft() } }
+    fun saveGpsLandPlot(plot: LandPlot, points: List<GeoPoint>, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveGpsLandPlot(plot, points) }.onFailure { onError(it.message ?: "Could not save this GPS plot.") }
+    }
+    fun deleteLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.deleteLandPlot(plot) }.onFailure { onError(it.message ?: "Could not delete this plot.") }
+    }
     fun saveParty(party: TradingParty) = viewModelScope.launch { repo.saveParty(party) }
     fun deleteParty(party: TradingParty) = viewModelScope.launch { repo.deleteParty(party) }
     fun saveFinanceEntry(entry: FinanceEntry) = viewModelScope.launch { repo.saveFinanceEntry(entry) }
@@ -426,7 +559,9 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteMarketPrice(price: MarketPrice) = viewModelScope.launch { repo.deleteMarketPrice(price) }
     fun addAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.addAnimal(animal) }
     fun updateAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.updateAnimal(animal) }
-    fun deleteAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.deleteAnimal(animal) }
+    val archivedAnimals = repo.archivedAnimals.state()
+    fun archiveAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.archiveAnimal(animal) }
+    fun restoreAnimal(animal: LivestockAnimal) = viewModelScope.launch { repo.restoreAnimal(animal) }
     fun addAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.addAnimalEvent(event) }
     fun deleteAnimalEvent(event: AnimalEvent) = viewModelScope.launch { repo.deleteAnimalEvent(event) }
     fun addProductionLog(log: ProductionLog) = viewModelScope.launch { repo.addProductionLog(log) }
@@ -436,15 +571,34 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
     fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
-    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t) }
-    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t) }
-    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t) }
-    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed) }
+    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t); refreshTaskReminders(getApplication()) }
+    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
+    fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
+    fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); if (completed) cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
     fun updateInventory(i: InventoryItem) = viewModelScope.launch { repo.updateInventory(i) }
     fun adjustInventory(i: InventoryItem, delta: Double, reason: String, activityId: Long? = null) = viewModelScope.launch { repo.adjustInventory(i, delta, reason, activityId) }
     fun archiveInventory(i: InventoryItem) = viewModelScope.launch { repo.archiveInventory(i) }
     fun restoreInventory(i: InventoryItem) = viewModelScope.launch { repo.restoreInventory(i) }
+    fun addIdentifiedPlantToFarm(
+        plantName: String,
+        existingActivityId: Long?,
+        newActivityType: ActivityType,
+        onDone: () -> Unit,
+        onError: (String) -> Unit
+    ) = viewModelScope.launch {
+        if (!addIdentifiedPlantMutex.tryLock()) {
+            onError("A plant is already being added. Please wait for it to finish.")
+            return@launch
+        }
+        try {
+            runCatching { repo.addIdentifiedPlantToFarm(plantName, existingActivityId, newActivityType) }
+                .onSuccess { onDone() }
+                .onFailure { onError(it.message ?: "The plant could not be added to My Farm.") }
+        } finally {
+            addIdentifiedPlantMutex.unlock()
+        }
+    }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
     fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
     fun addBatch(activityId: Long, name: String) = viewModelScope.launch { repo.addBatch(activityId, name) }
@@ -455,7 +609,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun exportFullBackup(onDone: (String) -> Unit) = viewModelScope.launch { onDone(repo.fullBackup()) }
     fun importCsv(text: String, onDone: (Int, Int) -> Unit, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { if (isFullBackup(text)) repo.importFullBackup(text) else repo.importCsv(text) }
-            .onSuccess { (added, skipped) -> onDone(added, skipped) }
+            .onSuccess { (added, skipped) -> refreshTaskReminders(getApplication()); onDone(added, skipped) }
             .onFailure { error -> onError(error.message ?: "The selected backup could not be restored.") }
     }
 }
