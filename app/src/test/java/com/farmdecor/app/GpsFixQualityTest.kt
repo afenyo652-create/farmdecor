@@ -26,9 +26,9 @@ class GpsFixQualityTest {
     }
 
     @Test fun monotonicFreshnessUsesElapsedRealtimeClock() {
-        assertTrue(GpsFixQuality.isFresh(5_000_000_000L, 20_000_000_000L))
-        assertFalse(GpsFixQuality.isFresh(4_000_000_000L, 20_000_000_000L))
-        assertFalse(GpsFixQuality.isFresh(21_000_000_000L, 20_000_000_000L))
+        assertTrue(GpsFixQuality.isFreshElapsedRealtime(5_000_000_000L, 20_000_000_000L))
+        assertFalse(GpsFixQuality.isFreshElapsedRealtime(4_000_000_000L, 20_000_000_000L))
+        assertFalse(GpsFixQuality.isFreshElapsedRealtime(21_000_000_000L, 20_000_000_000L))
     }
 
     @Test fun acceptsFixAtMaximumAgeBoundary() {
