@@ -49,7 +49,15 @@ class GrowAssistantApiContractTest {
                 "id": 101,
                 "title": "Growing tomatoes",
                 "content": [
-                  {"type": "paragraph", "text": "Prepare the soil.", "future_style": "callout"}
+                  {"type": "paragraph", "text": "Prepare the soil.", "future_style": "callout"},
+                  {
+                    "type": "video",
+                    "heading": "Planting demonstration",
+                    "video_url": "https://youtu.be/abcdefghijk",
+                    "video_platform": "youtube",
+                    "video_id": "abcdefghijk",
+                    "video_embed_url": "https://www.youtube-nocookie.com/embed/abcdefghijk"
+                  }
                 ]
               }
             }
@@ -60,5 +68,10 @@ class GrowAssistantApiContractTest {
         assertTrue(response.success)
         assertEquals("Prepare the soil.", response.guide?.content?.first()?.text)
         assertEquals("paragraph", response.guide?.content?.first()?.type)
+        val video = response.guide?.content?.get(1)
+        assertEquals("video", video?.type)
+        assertEquals("youtube", video?.videoPlatform)
+        assertEquals("abcdefghijk", video?.videoId)
+        assertEquals("https://www.youtube-nocookie.com/embed/abcdefghijk", video?.videoEmbedUrl)
     }
 }
