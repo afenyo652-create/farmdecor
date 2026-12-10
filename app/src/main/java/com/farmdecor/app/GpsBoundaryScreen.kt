@@ -117,7 +117,7 @@ fun GpsBoundaryMeasurementDialog(
                     // phones commonly report several consecutive fixes with equal accuracy.
                     // GpsBoundaryRecorder independently enforces accuracy, distance and
                     // plausible walking-speed rules before accepting a boundary point.
-                    if (!GpsFixQuality.isFresh(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())) {
+                    if (!GpsFixQuality.isFreshElapsedRealtime(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())) {
                         gpsFixesStale += 1
                         return
                     }
@@ -214,7 +214,7 @@ fun GpsBoundaryMeasurementDialog(
     }
 
     val nowMillis = System.currentTimeMillis()
-    val fresh = latest?.let { GpsFixQuality.isFresh(it.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos()) } == true
+    val fresh = latest?.let { GpsFixQuality.isFreshElapsedRealtime(it.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos()) } == true
     val liveGpsReady = latestIsLiveGps && fresh
     val accuracy = latest?.accuracy?.takeIf { it.isFinite() && it > 0f }
     val ready = liveGpsReady && latest?.let { it.accuracy.isFinite() && it.accuracy > 0f && it.accuracy <= GpsFixQuality.MAX_BOUNDARY_ACCURACY_METRES } == true
