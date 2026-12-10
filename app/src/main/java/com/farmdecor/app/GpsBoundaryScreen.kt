@@ -7,6 +7,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -39,6 +40,7 @@ fun GpsBoundaryMeasurementDialog(
     val recorder = remember { GpsBoundaryRecorder() }
     var permission by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) }
     var latest by remember { mutableStateOf<Location?>(null) }
+    var latestIsLiveGps by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
@@ -115,16 +117,17 @@ fun GpsBoundaryMeasurementDialog(
                     // phones commonly report several consecutive fixes with equal accuracy.
                     // GpsBoundaryRecorder independently enforces accuracy, distance and
                     // plausible walking-speed rules before accepting a boundary point.
-                    if (!GpsFixQuality.isFresh(location.time, now)) {
+                    if (!GpsFixQuality.isFresh(location.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos())) {
                         gpsFixesStale += 1
                         return
                     }
                     latest = location
+                    latestIsLiveGps = true
                     latestProvider = location.provider
                     if (recordingNow && !pausedNow) {
                         val accuracyValue = if (location.accuracy.isFinite() && location.accuracy > 0f) location.accuracy.toDouble() else null
                         val point = GeoPoint(location.latitude, location.longitude, accuracyValue, location.time)
-                        when (recorder.consider(point, location.time)) {
+                        when (recorder.consider(point, location.time, location.elapsedRealtimeNanos)) {
                             GpsBoundaryRecorder.Decision.Accepted -> { gpsAccepted += 1; points.add(point); warning = null }
                             GpsBoundaryRecorder.Decision.PoorAccuracy -> { gpsPoorAccuracy += 1; warning = "Location accuracy is not yet good enough. Wait for a clearer fix." }
                             GpsBoundaryRecorder.Decision.SuspiciousJump -> { gpsSuspiciousJumps += 1; warning = "A sudden location jump was ignored. Wait for the signal to settle." }
@@ -159,6 +162,7 @@ fun GpsBoundaryMeasurementDialog(
                     .sortedBy { if (it.accuracy.isFinite() && it.accuracy > 0f) it.accuracy else Float.MAX_VALUE }
                     .firstOrNull()?.let { cached ->
                         latest = cached
+                        latestIsLiveGps = false
                         latestProvider = cached.provider
                     }
                 val requestedProviders = enabledProviders.filter { provider ->
@@ -210,9 +214,10 @@ fun GpsBoundaryMeasurementDialog(
     }
 
     val nowMillis = System.currentTimeMillis()
-    val fresh = latest?.let { GpsFixQuality.isFresh(it.time, nowMillis) } == true
+    val fresh = latest?.let { GpsFixQuality.isFresh(it.elapsedRealtimeNanos, SystemClock.elapsedRealtimeNanos()) } == true
+    val liveGpsReady = latestIsLiveGps && fresh
     val accuracy = latest?.accuracy?.takeIf { it.isFinite() && it > 0f }
-    val ready = latest?.let { GpsFixQuality.isUsable(it.accuracy, it.time, nowMillis) } == true
+    val ready = liveGpsReady && latest?.let { it.accuracy.isFinite() && it.accuracy > 0f && it.accuracy <= GpsFixQuality.MAX_BOUNDARY_ACCURACY_METRES } == true
     var acquisitionSeconds by remember { mutableIntStateOf(0) }
     LaunchedEffect(permission, ready) {
         if (permission && !ready) {
@@ -261,9 +266,12 @@ fun GpsBoundaryMeasurementDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!permission) Button(onClick = { permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Grant location") }
                     else if (!recording && !finished) Button(enabled = ready && draftLoaded, onClick = {
-                        if (points.isEmpty()) latest?.let { loc ->
+                        if (points.isEmpty()) latest?.takeIf { latestIsLiveGps }?.let { loc ->
                             val first = GeoPoint(loc.latitude, loc.longitude, loc.accuracy.toDouble(), loc.time)
-                            if (recorder.consider(first, loc.time) == GpsBoundaryRecorder.Decision.Accepted) points.add(first)
+                            if (recorder.consider(first, loc.time, loc.elapsedRealtimeNanos) == GpsBoundaryRecorder.Decision.Accepted) {
+                                gpsAccepted += 1
+                                points.add(first)
+                            }
                         }
                         recording = true; paused = false; restoredDraft = false
                     }) { Text(if (points.isEmpty()) "Start" else "Resume") }
