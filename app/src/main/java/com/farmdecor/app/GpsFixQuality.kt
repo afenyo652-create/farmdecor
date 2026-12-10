@@ -10,7 +10,7 @@ object GpsFixQuality {
         return age in 0..MAX_FIX_AGE_MILLIS
     }
 
-    fun isFresh(elapsedRealtimeNanos: Long, nowElapsedRealtimeNanos: Long): Boolean {
+    fun isFreshElapsedRealtime(elapsedRealtimeNanos: Long, nowElapsedRealtimeNanos: Long): Boolean {
         val ageNanos = nowElapsedRealtimeNanos - elapsedRealtimeNanos
         return ageNanos in 0..(MAX_FIX_AGE_MILLIS * 1_000_000L)
     }
