@@ -776,8 +776,12 @@ internal fun growPhotoOrientationMatrix(orientation: Int): Matrix? = when (orien
 private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IllegalArgumentException("Photo could not be opened")
+    val boundsRead = resolver.openInputStream(source)?.use { input ->
+        // Bounds-only decoding fills outWidth/outHeight and returns null by design.
+        BitmapFactory.decodeStream(input, null, bounds)
+        true
+    } ?: false
+    if (!boundsRead) throw IllegalArgumentException("Photo could not be opened")
     val sourceWidth = bounds.outWidth
     val sourceHeight = bounds.outHeight
     if (sourceWidth <= 0 || sourceHeight <= 0) {
