@@ -2,11 +2,18 @@ package com.farmdecor.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.util.Log
 import android.net.Uri
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -175,10 +182,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                 scope.launch {
                     val prepared = mutableListOf<Uri>()
                     var failedCount = 0
+                    var lastPhotoPreparationError: String? = null
                     uris.take(remaining).forEach { uri ->
                         try {
                             prepared += compressGrowPhoto(context, uri)
-                        } catch (_: Exception) {
+                        } catch (error: Exception) {
+                            Log.e("GrowAssistantPhoto", "Gallery preparation failed; scheme=${uri.scheme}, mime=${runCatching { context.contentResolver.getType(uri) }.getOrNull()}", error)
+                            lastPhotoPreparationError = error.message
                             failedCount++
                         }
                     }
@@ -187,7 +197,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     identificationError = null
                     photoProcessing = false
                     permissionMessage = when {
-                        prepared.isEmpty() -> "We couldn't prepare any of those photos. Please choose another image."
+                        prepared.isEmpty() -> "We couldn't prepare any of those photos. ${lastPhotoPreparationError ?: "Please choose another image."}"
                         failedCount > 0 -> "${failedCount} photo(s) could not be prepared and were not added. ${prepared.size} photo(s) are ready."
                         else -> null
                     }
@@ -208,8 +218,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         val prepared = compressGrowPhoto(context, uri)
                         selectedPhotos = selectedPhotos + prepared
                         permissionMessage = null
-                    } catch (_: Exception) {
-                        permissionMessage = "We couldn't process that photo. It was not added; please try again."
+                    } catch (error: Exception) {
+                        Log.e("GrowAssistantPhoto", "Camera preparation failed", error)
+                        permissionMessage = "We couldn't process that photo. It was not added. ${error.message ?: "Please try again."}"
                     } finally {
                         identification = null
                         identificationError = null
@@ -308,8 +319,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                             } ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
                                         }
                                     }
-                                    val response = GrowAssistantApi().identify(imageBytes)
-                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error ?: "Plant identification was not completed.")
+                                    val response = GrowAssistantApi().identify(context, imageBytes)
+                                    if (!response.success) throw GrowAssistantApiException(response.message ?: response.error?.toString() ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
                                 } catch (error: Exception) {
@@ -566,8 +577,76 @@ private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<Gu
     }
 }
 
+
+/** Accept only server-generated player URLs for the two supported inline providers. */
+private fun trustedGuideVideoEmbedUrl(raw: String?, platform: String): String? {
+    val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+    if (uri.scheme != "https" || uri.encodedAuthority?.contains("@") == true) return null
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path.orEmpty()
+    return when (platform) {
+        "youtube" -> if (
+            host == "www.youtube-nocookie.com" &&
+            Regex("^/embed/[A-Za-z0-9_-]{11}$").matches(path)
+        ) uri.toString() else null
+        "tiktok" -> if (
+            host == "www.tiktok.com" &&
+            Regex("^/player/v1/[0-9]{8,25}$").matches(path)
+        ) uri.toString() else null
+        else -> null
+    }
+}
+
+@Composable
+private fun GuideVideoPlayer(embedUrl: String, platform: String) {
+    val context = LocalContext.current
+    val html = remember(embedUrl) {
+        "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1\"></head>" +
+            "<body style=\"margin:0;background:#000;overflow:hidden\">" +
+            "<iframe title=\"Farm Decor guide video\" src=\"$embedUrl\" " +
+            "style=\"border:0;width:100%;height:100%;position:absolute;inset:0\" " +
+            "allow=\"accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share\" " +
+            "allowfullscreen referrerpolicy=\"strict-origin-when-cross-origin\"></iframe></body></html>"
+    }
+    val webView = remember(context, embedUrl) {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.mediaPlaybackRequiresUserGesture = true
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                    if (!request.isForMainFrame) return false
+                    val host = request.url.host?.lowercase().orEmpty()
+                    return host !in setOf(
+                        "www.youtube-nocookie.com", "www.youtube.com", "m.youtube.com",
+                        "consent.youtube.com", "www.tiktok.com", "m.tiktok.com"
+                    )
+                }
+            }
+            loadDataWithBaseURL("https://farmdecor.invalid/", html, "text/html", "UTF-8", null)
+        }
+    }
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            webView.destroy()
+        }
+    }
+    AndroidView(
+        factory = { webView },
+        modifier = Modifier.fillMaxWidth().aspectRatio(if (platform == "tiktok") 9f / 16f else 16f / 9f)
+    )
+}
+
 @Composable
 private fun GuideContent(guide: GrowGuideEntity) {
+    val context = LocalContext.current
     if (guide.contentFormat != "blocks-json") {
         Text(guide.content)
         return
@@ -586,7 +665,30 @@ private fun GuideContent(guide: GrowGuideEntity) {
                 "image" -> block.imageUrl?.let { url ->
                     AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
                 }
-                "video" -> block.videoUrl?.let { Text("Video: $it", style = MaterialTheme.typography.bodySmall) }
+                "video" -> block.videoUrl?.let { url ->
+                    val platform = block.videoPlatform?.lowercase().orEmpty()
+                    val label = when (platform) {
+                        "tiktok" -> "Open on TikTok"
+                        "vimeo" -> "Open on Vimeo"
+                        else -> "Open on YouTube"
+                    }
+                    val embedUrl = trustedGuideVideoEmbedUrl(block.videoEmbedUrl, platform)
+                    var isPlaying by remember(guide.guideId, url) { mutableStateOf(false) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(block.heading ?: "Video demonstration", style = MaterialTheme.typography.titleSmall)
+                        if (isPlaying && embedUrl != null) {
+                            GuideVideoPlayer(embedUrl, platform)
+                            TextButton(onClick = { isPlaying = false }) { Text("Close video") }
+                        } else if (embedUrl != null) {
+                            Button(onClick = { isPlaying = true }) { Text("Play video") }
+                        }
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }) { Text(label) }
+                    }
+                }
                 "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
                 else -> block.text?.let { Text(it) }
             }
@@ -674,8 +776,12 @@ internal fun growPhotoOrientationMatrix(orientation: Int): Matrix? = when (orien
 private suspend fun compressGrowPhoto(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        ?: throw IllegalArgumentException("Photo could not be opened")
+    val boundsRead = resolver.openInputStream(source)?.use { input ->
+        // Bounds-only decoding fills outWidth/outHeight and returns null by design.
+        BitmapFactory.decodeStream(input, null, bounds)
+        true
+    } ?: false
+    if (!boundsRead) throw IllegalArgumentException("Photo could not be opened")
     val sourceWidth = bounds.outWidth
     val sourceHeight = bounds.outHeight
     if (sourceWidth <= 0 || sourceHeight <= 0) {

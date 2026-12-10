@@ -1,9 +1,15 @@
 package com.farmdecor.app
 
+import android.content.Context
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -54,7 +60,7 @@ data class IdentifyResponseDto(
     @SerialName("farm_decor_plant") val farmDecorPlant: FarmDecorPlantDto? = null,
     val guides: List<GuideSummaryDto> = emptyList(),
     val message: String? = null,
-    val error: String? = null
+    val error: JsonElement? = null
 )
 
 @Serializable
@@ -85,7 +91,10 @@ data class GuideContentBlockDto(
     val text: String? = null,
     val items: List<String> = emptyList(),
     @SerialName("image_url") val imageUrl: String? = null,
-    @SerialName("video_url") val videoUrl: String? = null
+    @SerialName("video_url") val videoUrl: String? = null,
+    @SerialName("video_platform") val videoPlatform: String? = null,
+    @SerialName("video_id") val videoId: String? = null,
+    @SerialName("video_embed_url") val videoEmbedUrl: String? = null
 )
 
 @Serializable
@@ -107,7 +116,7 @@ data class GuideDetailResponseDto(
 @Serializable
 private data class ApiErrorDto(
     val message: String? = null,
-    val error: String? = null
+    val error: JsonElement? = null
 )
 
 class GrowAssistantApiException(message: String, val statusCode: Int? = null) : Exception(message)
@@ -147,9 +156,10 @@ class GrowAssistantApi(
     private val baseUrl: String = BuildConfig.GROW_ASSISTANT_BASE_URL,
     private val client: OkHttpClient = defaultClient
 ) {
-    suspend fun identify(jpegBytes: ByteArray): IdentifyResponseDto = identify(listOf(jpegBytes))
+    suspend fun identify(context: Context, jpegBytes: ByteArray): IdentifyResponseDto =
+        identify(context, listOf(jpegBytes))
 
-    suspend fun identify(images: List<ByteArray>): IdentifyResponseDto = withContext(Dispatchers.IO) {
+    suspend fun identify(context: Context, images: List<ByteArray>): IdentifyResponseDto = withContext(Dispatchers.IO) {
         require(images.isNotEmpty() && images.size <= 5) { "Choose between one and five plant photos." }
         require(images.all { it.isNotEmpty() }) { "One of the selected plant photos is empty." }
         require(images.all { it.size <= MAX_GROW_IMAGE_BYTES }) { "A photo is too large to upload. Please choose a smaller image." }
@@ -162,11 +172,12 @@ class GrowAssistantApi(
                 bytes.toRequestBody("image/jpeg".toMediaType())
             )
         }
-        executeJson(
+        executeAuthenticatedJson(
             Request.Builder().url(endpoint("grow/identify"))
                 .header("Accept", "application/json")
                 .post(multipartBuilder.build())
-                .build()
+                .build(),
+            context
         )
     }
 
@@ -200,13 +211,37 @@ class GrowAssistantApi(
         return normalized.trimEnd('/') + "/" + path.trimStart('/')
     }
 
+    private inline fun <reified T> executeAuthenticatedJson(request: Request, context: Context): T {
+        val auth = GrowAssistantAuth(context, baseUrl, client)
+        val firstToken = auth.accessToken()
+        val firstRequest = request.newBuilder().header("Authorization", "Bearer $firstToken").build()
+        val firstResponse = client.newCall(firstRequest).execute()
+        if (firstResponse.code == 401) {
+            firstResponse.close()
+            // Refresh (or re-register if the refresh token is no longer valid) once only.
+            val replacementToken = auth.accessToken(forceRefresh = true)
+            val retry = request.newBuilder().header("Authorization", "Bearer $replacementToken").build()
+            return executeJson(retry)
+        }
+        return parseResponse(firstResponse)
+    }
+
     private inline fun <reified T> executeJson(request: Request, httpClient: OkHttpClient = client): T {
-        httpClient.newCall(request).execute().use { response ->
+        return parseResponse(httpClient.newCall(request).execute())
+    }
+
+    private inline fun <reified T> parseResponse(response: okhttp3.Response): T {
+        response.use {
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 val detail = runCatching { json.decodeFromString<ApiErrorDto>(body) }.getOrNull()
+                val nestedMessage = when (val error = detail?.error) {
+                    is JsonObject -> error["message"]?.jsonPrimitive?.contentOrNull
+                    is JsonPrimitive -> error.contentOrNull
+                    else -> null
+                }
                 throw GrowAssistantApiException(
-                    detail?.message ?: detail?.error ?: "Farm Decor could not complete the request. Please try again.",
+                    detail?.message ?: nestedMessage ?: "Farm Decor could not complete the request. Please try again.",
                     response.code
                 )
             }
