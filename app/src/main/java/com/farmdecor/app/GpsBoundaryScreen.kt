@@ -83,6 +83,13 @@ fun GpsBoundaryMeasurementDialog(
     var latestProvider by remember { mutableStateOf<String?>(null) }
     var satellitesInView by remember { mutableIntStateOf(0) }
     var satellitesUsed by remember { mutableIntStateOf(0) }
+    var gpsFixesReceived by remember { mutableIntStateOf(0) }
+    var gpsFixesStale by remember { mutableIntStateOf(0) }
+    var gpsAccepted by remember { mutableIntStateOf(0) }
+    var gpsPoorAccuracy by remember { mutableIntStateOf(0) }
+    var gpsTooClose by remember { mutableIntStateOf(0) }
+    var gpsSuspiciousJumps by remember { mutableIntStateOf(0) }
+    var gpsInvalid by remember { mutableIntStateOf(0) }
     DisposableEffect(permission, lifecycleOwner) {
         var listener: LocationListener? = null
         var gnssCallback: android.location.GnssStatus.Callback? = null
@@ -98,24 +105,31 @@ fun GpsBoundaryMeasurementDialog(
             if (!permission || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || listener != null) return
             val nextListener = object : LocationListener {
                 override fun onLocationChanged(location: Location) {
+                    // Boundary capture is satellite-GPS-only. Network-assisted fixes may
+                    // help Android acquire a position, but must not become plot vertices.
+                    if (location.provider != LocationManager.GPS_PROVIDER) return
+                    gpsFixesReceived += 1
                     val now = System.currentTimeMillis()
                     // Every fresh fix must reach the recorder. Comparing each fix against
                     // the previous fix's accuracy here can permanently starve recording:
                     // phones commonly report several consecutive fixes with equal accuracy.
                     // GpsBoundaryRecorder independently enforces accuracy, distance and
                     // plausible walking-speed rules before accepting a boundary point.
-                    if (!GpsFixQuality.isFresh(location.time, now)) return
+                    if (!GpsFixQuality.isFresh(location.time, now)) {
+                        gpsFixesStale += 1
+                        return
+                    }
                     latest = location
                     latestProvider = location.provider
                     if (recordingNow && !pausedNow) {
                         val accuracyValue = if (location.accuracy.isFinite() && location.accuracy > 0f) location.accuracy.toDouble() else null
                         val point = GeoPoint(location.latitude, location.longitude, accuracyValue, location.time)
                         when (recorder.consider(point, location.time)) {
-                            GpsBoundaryRecorder.Decision.Accepted -> { points.add(point); warning = null }
-                            GpsBoundaryRecorder.Decision.PoorAccuracy -> warning = "Location accuracy is not yet good enough. Wait for a clearer fix."
-                            GpsBoundaryRecorder.Decision.SuspiciousJump -> warning = "A sudden location jump was ignored. Wait for the signal to settle."
-                            GpsBoundaryRecorder.Decision.Invalid -> warning = "An invalid, inaccurate or outdated location reading was ignored."
-                            GpsBoundaryRecorder.Decision.TooSoonOrTooClose -> Unit
+                            GpsBoundaryRecorder.Decision.Accepted -> { gpsAccepted += 1; points.add(point); warning = null }
+                            GpsBoundaryRecorder.Decision.PoorAccuracy -> { gpsPoorAccuracy += 1; warning = "Location accuracy is not yet good enough. Wait for a clearer fix." }
+                            GpsBoundaryRecorder.Decision.SuspiciousJump -> { gpsSuspiciousJumps += 1; warning = "A sudden location jump was ignored. Wait for the signal to settle." }
+                            GpsBoundaryRecorder.Decision.Invalid -> { gpsInvalid += 1; warning = "An invalid, inaccurate or outdated location reading was ignored." }
+                            GpsBoundaryRecorder.Decision.TooSoonOrTooClose -> gpsTooClose += 1
                         }
                     }
                 }
@@ -140,7 +154,8 @@ fun GpsBoundaryMeasurementDialog(
                 // still rejects any point whose reported accuracy is worse than 15 metres.
                 enabledProviders.mapNotNull { provider ->
                     runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
-                }.filter { GpsFixQuality.isFresh(it.time, System.currentTimeMillis()) }
+                }.filter { it.provider == LocationManager.GPS_PROVIDER }
+                    .filter { GpsFixQuality.isFresh(it.time, System.currentTimeMillis()) }
                     .sortedBy { if (it.accuracy.isFinite() && it.accuracy > 0f) it.accuracy else Float.MAX_VALUE }
                     .firstOrNull()?.let { cached ->
                         latest = cached
@@ -148,7 +163,7 @@ fun GpsBoundaryMeasurementDialog(
                     }
                 val requestedProviders = enabledProviders.filter { provider ->
                     runCatching {
-                        manager.requestLocationUpdates(provider, 1_500L, 1f, nextListener, Looper.getMainLooper())
+                        manager.requestLocationUpdates(provider, 1_500L, 0f, nextListener, Looper.getMainLooper())
                     }.isSuccess
                 }
                 if (requestedProviders.isEmpty()) {
@@ -266,6 +281,10 @@ fun GpsBoundaryMeasurementDialog(
                 }
                 if (!draftLoaded) Text("Checking for an unfinished GPS measurement…", style = MaterialTheme.typography.bodySmall)
                 if (restoredDraft) Text("An unfinished measurement was recovered from this device. GPS tracking is paused until you resume.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "GPS diagnostics · received $gpsFixesReceived · stale $gpsFixesStale · accepted $gpsAccepted · poor accuracy $gpsPoorAccuracy · too close/soon $gpsTooClose · jumps $gpsSuspiciousJumps · invalid $gpsInvalid",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Accepted boundary points: " + points.size, style = MaterialTheme.typography.labelLarge)
                     Box {
