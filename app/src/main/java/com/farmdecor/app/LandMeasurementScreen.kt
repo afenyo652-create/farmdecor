@@ -36,7 +36,7 @@ fun LandMeasurementSection(vm: FarmViewModel) {
                 Button(onClick = { editing = null; showEditor = true }, modifier = Modifier.fillMaxWidth()) { Text("Manual measurement") }
                 OutlinedButton(onClick = { showGps = true }, modifier = Modifier.fillMaxWidth()) { Text("Walk boundary with GPS") }
                 if (plots.isEmpty()) Text("No saved plots yet. Measurements remain available offline.")
-                plots.take(3).forEach { plot ->
+                plots.forEach { plot ->
                     HorizontalDivider()
                     Text(plot.name, fontWeight = FontWeight.SemiBold)
                     Text("${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  ${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
@@ -86,6 +86,7 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
     var c by remember(initial?.id) { mutableStateOf(initial?.sideCMetres?.toString().orEmpty()) }
     var linkedUnit by remember(initial?.id) { mutableStateOf(initial?.productionUnitId) }
     var unitMenu by remember { mutableStateOf(false) }
+    val isGpsPlot = initial?.measurementMethod == "GPS" || initial?.shapeType == "POLYGON"
     val result = remember(shape, length, width, a, b, c, unit) {
         runCatching {
             when (shape) {
@@ -112,27 +113,33 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                         }
                     }
                 }
-                Text("Shape")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("RECTANGLE", "SQUARE", "TRIANGLE").forEach {
-                        FilterChip(selected = shape == it, onClick = { shape = it }, label = { Text(it.lowercase().replaceFirstChar { ch -> ch.uppercase() }) })
+                if (!isGpsPlot) {
+                    Text("Shape")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("RECTANGLE", "SQUARE", "TRIANGLE").forEach {
+                            FilterChip(selected = shape == it, onClick = { shape = it }, label = { Text(it.lowercase().replaceFirstChar { ch -> ch.uppercase() }) })
+                        }
                     }
-                }
-                Text("Dimension unit")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LandLengthUnit.entries.forEach {
-                        FilterChip(selected = unit == it, onClick = { unit = it }, label = { Text(it.label) })
+                    Text("Dimension unit")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LandLengthUnit.entries.forEach {
+                            FilterChip(selected = unit == it, onClick = { unit = it }, label = { Text(it.label) })
+                        }
                     }
-                }
-                if (shape == "RECTANGLE") {
-                    OutlinedTextField(length, { length = it }, label = { Text("Length (${unit.label})") }, singleLine = true)
-                    OutlinedTextField(width, { width = it }, label = { Text("Width (${unit.label})") }, singleLine = true)
-                } else if (shape == "SQUARE") {
-                    OutlinedTextField(length, { length = it }, label = { Text("Side (${unit.label})") }, singleLine = true)
+                    if (shape == "RECTANGLE") {
+                        OutlinedTextField(length, { length = it }, label = { Text("Length (${unit.label})") }, singleLine = true)
+                        OutlinedTextField(width, { width = it }, label = { Text("Width (${unit.label})") }, singleLine = true)
+                    } else if (shape == "SQUARE") {
+                        OutlinedTextField(length, { length = it }, label = { Text("Side (${unit.label})") }, singleLine = true)
+                    } else {
+                        OutlinedTextField(a, { a = it }, label = { Text("Side A (${unit.label})") }, singleLine = true)
+                        OutlinedTextField(b, { b = it }, label = { Text("Side B (${unit.label})") }, singleLine = true)
+                        OutlinedTextField(c, { c = it }, label = { Text("Side C (${unit.label})") }, singleLine = true)
+                    }
                 } else {
-                    OutlinedTextField(a, { a = it }, label = { Text("Side A (${unit.label})") }, singleLine = true)
-                    OutlinedTextField(b, { b = it }, label = { Text("Side B (${unit.label})") }, singleLine = true)
-                    OutlinedTextField(c, { c = it }, label = { Text("Side C (${unit.label})") }, singleLine = true)
+                    Text("GPS boundary geometry is preserved when editing plot details.", style = MaterialTheme.typography.bodySmall)
+                    Text("Measured area: ${formatLandMeasurementValue(initial!!.areaSquareMetres)} m²")
+                    Text("Perimeter: ${formatLandMeasurementValue(initial.perimeterMetres)} m")
                 }
                 Text("Link to existing production unit (optional)")
                 OutlinedButton(onClick = { unitMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -144,7 +151,7 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                         DropdownMenuItem(text = { Text(existing.name) }, onClick = { linkedUnit = existing.id; unitMenu = false })
                     }
                 }
-                if (result != null) {
+                if (!isGpsPlot && result != null) {
                     ElevatedCard {
                         Column(Modifier.padding(12.dp)) {
                             Text("Estimated area", style = MaterialTheme.typography.labelLarge)
@@ -153,22 +160,29 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                             Text("Perimeter: ${formatLandMeasurementValue(result.perimeterMetres)} m")
                         }
                     }
-                } else Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
+                } else if (!isGpsPlot) {
+                    Text("Enter valid dimensions to calculate the area and perimeter.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = result != null && name.isNotBlank(), onClick = {
-                val r = result ?: return@TextButton
+            TextButton(enabled = name.isNotBlank() && (isGpsPlot || result != null), onClick = {
                 val selectedLink = linkedUnit?.takeIf { id -> units.any { it.id == id } }
-                onSave(LandPlot(id = initial?.id ?: 0L, name = name.trim(), description = description.trim(),
-                    plotType = plotType, shapeType = shape, measurementMethod = "MANUAL",
-                    areaSquareMetres = r.areaSquareMetres, perimeterMetres = r.perimeterMetres,
-                    lengthMetres = if (shape != "TRIANGLE") LandMeasurementCalculator.toMetres(length.toDouble(), unit) else null,
-                    widthMetres = if (shape == "RECTANGLE") LandMeasurementCalculator.toMetres(width.toDouble(), unit) else null,
-                    sideAMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(a.toDouble(), unit) else null,
-                    sideBMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(b.toDouble(), unit) else null,
-                    sideCMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(c.toDouble(), unit) else null,
-                    productionUnitId = selectedLink, createdAt = initial?.createdAt ?: System.currentTimeMillis()))
+                if (isGpsPlot && initial != null) {
+                    onSave(initial.copy(name = name.trim(), description = description.trim(),
+                        plotType = plotType, productionUnitId = selectedLink))
+                } else {
+                    val r = result ?: return@TextButton
+                    onSave(LandPlot(id = initial?.id ?: 0L, name = name.trim(), description = description.trim(),
+                        plotType = plotType, shapeType = shape, measurementMethod = "MANUAL",
+                        areaSquareMetres = r.areaSquareMetres, perimeterMetres = r.perimeterMetres,
+                        lengthMetres = if (shape != "TRIANGLE") LandMeasurementCalculator.toMetres(length.toDouble(), unit) else null,
+                        widthMetres = if (shape == "RECTANGLE") LandMeasurementCalculator.toMetres(width.toDouble(), unit) else null,
+                        sideAMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(a.toDouble(), unit) else null,
+                        sideBMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(b.toDouble(), unit) else null,
+                        sideCMetres = if (shape == "TRIANGLE") LandMeasurementCalculator.toMetres(c.toDouble(), unit) else null,
+                        productionUnitId = selectedLink, createdAt = initial?.createdAt ?: System.currentTimeMillis()))
+                }
             }) { Text("Save plot") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

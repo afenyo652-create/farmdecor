@@ -11,6 +11,7 @@ class GpsBoundaryRecorder(
 ) {
     private var lastAccepted: GeoPoint? = null
     private var lastAcceptedAt: Long = 0L
+    private var lastAcceptedElapsedRealtimeNanos: Long? = null
 
     sealed interface Decision {
         data object Accepted : Decision
@@ -20,9 +21,13 @@ class GpsBoundaryRecorder(
         data object Invalid : Decision
     }
 
-    fun reset() { lastAccepted = null; lastAcceptedAt = 0L }
+    fun reset() { lastAccepted = null; lastAcceptedAt = 0L; lastAcceptedElapsedRealtimeNanos = null }
 
-    fun consider(point: GeoPoint, nowMillis: Long = point.timestamp ?: System.currentTimeMillis()): Decision {
+    fun consider(
+        point: GeoPoint,
+        nowMillis: Long = point.timestamp ?: System.currentTimeMillis(),
+        elapsedRealtimeNanos: Long? = null
+    ): Decision {
         if (!point.latitude.isFinite() || point.latitude !in -90.0..90.0 ||
             !point.longitude.isFinite() || point.longitude !in -180.0..180.0 ||
             point.accuracyMetres == null || !point.accuracyMetres.isFinite() || point.accuracyMetres < 0.0) {
@@ -31,7 +36,14 @@ class GpsBoundaryRecorder(
         if (point.accuracyMetres > maxAccuracyMetres) return Decision.PoorAccuracy
         val previous = lastAccepted
         if (previous != null) {
-            val elapsed = nowMillis - lastAcceptedAt
+            val previousElapsedNanos = lastAcceptedElapsedRealtimeNanos
+            val elapsed = if (elapsedRealtimeNanos != null && previousElapsedNanos != null) {
+                val deltaNanos = elapsedRealtimeNanos - previousElapsedNanos
+                if (deltaNanos <= 0L) return Decision.Invalid
+                deltaNanos / 1_000_000L
+            } else {
+                nowMillis - lastAcceptedAt
+            }
             if (elapsed <= 0L) return Decision.Invalid
             val distance = distanceMetres(previous, point)
             val uncertaintyAllowance = (previous.accuracyMetres ?: 0.0) + (point.accuracyMetres ?: 0.0)
@@ -44,6 +56,7 @@ class GpsBoundaryRecorder(
         }
         lastAccepted = point
         lastAcceptedAt = nowMillis
+        lastAcceptedElapsedRealtimeNanos = elapsedRealtimeNanos
         return Decision.Accepted
     }
 
