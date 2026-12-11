@@ -199,7 +199,7 @@ private fun createPlantReportsPdf(context: Context, reports: List<PlantIdentific
         if (match?.candidates.orEmpty().size > 1) {
             canvas.drawText("Other possibilities", 40f, y, headingPaint)
             y += 20f
-            match.candidates.drop(1).take(6).forEach { candidate ->
+            match?.candidates.orEmpty().drop(1).take(6).forEach { candidate ->
                 val name = candidate.commonName ?: candidate.scientificName ?: "Possible match"
                 canvas.drawText("• $name".take(85), 48f, y, bodyPaint)
                 y += 17f
