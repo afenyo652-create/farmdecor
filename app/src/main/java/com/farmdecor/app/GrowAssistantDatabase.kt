@@ -39,6 +39,14 @@ data class PlantIdentificationHistoryEntity(
     val createdAt: Long
 )
 
+@Entity(tableName = "disease_identification_history", indices = [androidx.room.Index("createdAt")])
+data class DiseaseIdentificationHistoryEntity(
+    @PrimaryKey val id: String,
+    val resultJson: String,
+    val imagePathsJson: String,
+    val createdAt: Long
+)
+
 @Dao
 interface GrowGuideDao {
     @Query("SELECT * FROM grow_guides ORDER BY title COLLATE NOCASE")
@@ -90,10 +98,29 @@ interface PlantIdentificationHistoryDao {
     suspend fun deleteMany(ids: List<String>)
 }
 
-@Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class], version = 3, exportSchema = true)
+@Dao
+interface DiseaseIdentificationHistoryDao {
+    @Query("SELECT * FROM disease_identification_history ORDER BY createdAt DESC LIMIT :limit")
+    fun observeHistory(limit: Int): Flow<List<DiseaseIdentificationHistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM disease_identification_history")
+    fun observeCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: DiseaseIdentificationHistoryEntity)
+
+    @Query("DELETE FROM disease_identification_history WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM disease_identification_history WHERE id IN (:ids)")
+    suspend fun deleteMany(ids: List<String>)
+}
+
+@Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class, DiseaseIdentificationHistoryEntity::class], version = 4, exportSchema = true)
 abstract class GrowAssistantDb : RoomDatabase() {
     abstract fun guides(): GrowGuideDao
     abstract fun history(): PlantIdentificationHistoryDao
+    abstract fun diseaseHistory(): DiseaseIdentificationHistoryDao
 
     companion object {
         @Volatile private var instance: GrowAssistantDb? = null
@@ -103,7 +130,7 @@ abstract class GrowAssistantDb : RoomDatabase() {
                 context.applicationContext,
                 GrowAssistantDb::class.java,
                 "growassistant.db"
-            ).addMigrations(MIGRATION_GROW_1_2, MIGRATION_GROW_2_3).build().also { instance = it }
+            ).addMigrations(MIGRATION_GROW_1_2, MIGRATION_GROW_2_3, MIGRATION_GROW_3_4).build().also { instance = it }
         }
     }
 }
@@ -121,5 +148,14 @@ private val MIGRATION_GROW_1_2 = object : androidx.room.migration.Migration(1, 2
 private val MIGRATION_GROW_2_3 = object : androidx.room.migration.Migration(2, 3) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE grow_guides ADD COLUMN coverPhotoUrl TEXT")
+    }
+}
+
+
+/** v3 -> v4 adds independent local Plant Health Check history. */
+private val MIGRATION_GROW_3_4 = object : androidx.room.migration.Migration(3, 4) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS disease_identification_history (id TEXT NOT NULL, resultJson TEXT NOT NULL, imagePathsJson TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_disease_identification_history_createdAt ON disease_identification_history(createdAt)")
     }
 }

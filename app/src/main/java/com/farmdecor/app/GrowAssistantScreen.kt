@@ -35,6 +35,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.ImageCapture.OutputFileOptions
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import androidx.compose.material3.Checkbox
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -286,6 +288,11 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var isIdentifying by remember { mutableStateOf(false) }
     var identification by remember { mutableStateOf<IdentifyResponseDto?>(null) }
     var identificationError by remember { mutableStateOf<String?>(null) }
+    var isCheckingHealth by remember { mutableStateOf(false) }
+    var healthResult by remember { mutableStateOf<DiseaseIdentificationDto?>(null) }
+    var healthError by remember { mutableStateOf<String?>(null) }
+    var healthCropName by remember { mutableStateOf("") }
+    var showAllHealthHistory by remember { mutableStateOf(false) }
     var showAddToFarm by remember { mutableStateOf(false) }
     var selectedActivityId by remember { mutableStateOf<Long?>(null) }
     var newActivityType by remember { mutableStateOf(ActivityType.CROPS) }
@@ -298,6 +305,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     val growDb = remember { GrowAssistantDb.get(context) }
     val guideDao = remember { growDb.guides() }
     val historyDao = remember { growDb.history() }
+    val diseaseHistoryDao = remember { growDb.diseaseHistory() }
+    val diseaseHistoryItems by diseaseHistoryDao.observeHistory(20).collectAsState(initial = emptyList())
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
     var historyLimit by remember { mutableStateOf(20) }
     val historyItems by historyDao.observeHistory(historyLimit).collectAsState(initial = emptyList())
@@ -371,6 +380,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                     selectedPhotos = selectedPhotos + prepared
                     identification = null
+                    healthResult = null
+                    healthError = null
                     identificationError = null
                     photoProcessing = false
                     permissionMessage = when {
@@ -394,6 +405,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     try {
                         val prepared = compressGrowPhoto(context, uri)
                         selectedPhotos = selectedPhotos + prepared
+                        healthResult = null
+                        healthError = null
                         permissionMessage = null
                     } catch (error: Exception) {
                         Log.e("GrowAssistantPhoto", "Camera preparation failed", error)
@@ -477,6 +490,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 TextButton(onClick = {
                                     selectedPhotos = selectedPhotos.filterIndexed { itemIndex, _ -> itemIndex != index }
                                     identification = null
+                                    healthResult = null
+                                    healthError = null
                                 }) { Text("Remove photo") }
                             }
                         }
@@ -541,7 +556,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         enabled = selectedPhotos.size < 5,
                         onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     ) { Text("Choose more photos") }
-                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null }) { Text("Clear photos") }
+                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null; healthResult = null; healthError = null }) { Text("Clear photos") }
                 }
             }
         }
@@ -599,6 +614,126 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         Text("• ${guide.title}", style = MaterialTheme.typography.bodySmall)
                     }
                     farmSaveMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+
+        FarmCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Plant Health Check", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showAllHealthHistory = !showAllHealthHistory }) {
+                        Text(if (showAllHealthHistory) "Hide history" else "History · ${diseaseHistoryItems.size}")
+                    }
+                }
+                Text(
+                    "Check photographs for possible diseases or pests. Use clear close-ups of affected leaves, stems or fruit. All selected photos must show the same plant.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = healthCropName,
+                    onValueChange = { healthCropName = it.take(120) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Crop or plant name (optional)") },
+                    supportingText = { Text("This labels your saved check; the assessment is based on the photographs.") },
+                    singleLine = true
+                )
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = selectedPhotos.isNotEmpty() && !isCheckingHealth && !photoProcessing,
+                    onClick = {
+                        scope.launch {
+                            isCheckingHealth = true
+                            healthError = null
+                            healthResult = null
+                            try {
+                                val photos = selectedPhotos.toList()
+                                val imageBytes = withContext(Dispatchers.IO) {
+                                    photos.map { photo ->
+                                        context.contentResolver.openInputStream(photo)?.use { input ->
+                                            readBoundedGrowPhoto(input)
+                                        } ?: throw IllegalArgumentException("One of the selected photos could not be opened.")
+                                    }
+                                }
+                                val response = GrowAssistantApi().identifyDisease(context, imageBytes, healthCropName)
+                                if (!response.success) throw GrowAssistantApiException(response.message ?: "Plant health check was not completed.")
+                                healthResult = response
+                                runCatching {
+                                    val historyId = UUID.randomUUID().toString()
+                                    val savedImages = withContext(Dispatchers.IO) {
+                                        persistIdentificationPhotos(context, photos, historyId)
+                                    }
+                                    diseaseHistoryDao.insert(
+                                        DiseaseIdentificationHistoryEntity(
+                                            id = historyId,
+                                            resultJson = GrowAssistantJson.instance.encodeToString(response),
+                                            imagePathsJson = GrowAssistantJson.instance.encodeToString(savedImages),
+                                            createdAt = System.currentTimeMillis()
+                                        )
+                                    )
+                                }.onFailure { error ->
+                                    Log.e("GrowAssistantHealth", "Could not save plant health history", error)
+                                    healthError = "The assessment completed, but its history could not be saved on this device."
+                                }
+                            } catch (error: Exception) {
+                                healthError = error.message ?: "Farm Decor could not complete the plant health check. Please try again."
+                            } finally {
+                                isCheckingHealth = false
+                            }
+                        }
+                    }
+                ) { Text(if (isCheckingHealth) "Checking plant health…" else "Check plant health") }
+
+                healthError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                healthResult?.let { result ->
+                    HorizontalDivider()
+                    Text(
+                        if (result.results.isEmpty()) "No likely condition identified" else "Possible conditions",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    result.results.forEachIndexed { index, candidate ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${index + 1}. ${candidate.name}", style = MaterialTheme.typography.bodyLarge)
+                            Text("EPPO: ${candidate.eppoCode} · Confidence: ${(candidate.confidence * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(result.message.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    Text(result.disclaimer.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+
+                if (showAllHealthHistory) {
+                    HorizontalDivider()
+                    Text("Recent plant health checks", style = MaterialTheme.typography.titleMedium)
+                    if (diseaseHistoryItems.isEmpty()) {
+                        Text("Your completed plant health checks will appear here.")
+                    } else {
+                        diseaseHistoryItems.take(20).forEach { item ->
+                            val savedPaths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+                            val savedResult = runCatching { GrowAssistantJson.instance.decodeFromString<DiseaseIdentificationDto>(item.resultJson) }.getOrNull()
+                            Row(Modifier.fillMaxWidth().clickable {
+                                healthResult = savedResult
+                                healthCropName = savedResult?.cropName.orEmpty()
+                                showAllHealthHistory = false
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                AsyncImage(
+                                    model = savedPaths.firstOrNull()?.let { File(it) },
+                                    contentDescription = "Open saved plant health check",
+                                    modifier = Modifier.width(64.dp).aspectRatio(1f)
+                                )
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(savedResult?.results?.firstOrNull()?.name ?: "Inconclusive assessment", style = MaterialTheme.typography.titleSmall)
+                                    Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        savedPaths.forEach { path -> runCatching { File(path).delete() } }
+                                        savedPaths.firstOrNull()?.let { runCatching { File(it).parentFile?.deleteRecursively() } }
+                                        diseaseHistoryDao.delete(item.id)
+                                    }
+                                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    }
                 }
             }
         }
