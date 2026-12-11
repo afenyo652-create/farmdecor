@@ -242,7 +242,9 @@ class FarmRepository(private val db: FarmDb) {
     }
     /** Used by first-run setup: creates the activity, its first batch and (for stock-keeping types) the starting count. */
     suspend fun addActivityWithStock(name: String, type: ActivityType, count: Double) = db.withTransaction {
-        val id = dao.insertActivity(FarmActivity(name = name, type = type))
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Activity name is required" }
+        val id = dao.insertActivity(FarmActivity(name = cleanName, type = type))
         val bid = dao.insertBatch(Batch(activityId = id, name = defaultBatchName(type), startDate = System.currentTimeMillis()))
         val t = templatesFor(type).firstOrNull { it.effect == StockEffect.ADD }
         if (t != null && count > 0.0 && count.isFinite()) dao.insertRecord(FarmRecord(batchId = bid, kind = t.kind, templateId = t.id, label = t.label,
