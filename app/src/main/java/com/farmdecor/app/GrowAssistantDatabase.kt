@@ -21,6 +21,7 @@ data class GrowGuideEntity(
     @PrimaryKey val guideId: String,
     val title: String,
     val summary: String,
+    val coverPhotoUrl: String? = null,
     /** Plain text for bundled fallback guides; structured JSON payloads can use the same field later. */
     val content: String,
     val contentFormat: String = "plain",
@@ -89,7 +90,7 @@ interface PlantIdentificationHistoryDao {
     suspend fun deleteMany(ids: List<String>)
 }
 
-@Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class], version = 2, exportSchema = true)
+@Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class], version = 3, exportSchema = true)
 abstract class GrowAssistantDb : RoomDatabase() {
     abstract fun guides(): GrowGuideDao
     abstract fun history(): PlantIdentificationHistoryDao
@@ -102,7 +103,7 @@ abstract class GrowAssistantDb : RoomDatabase() {
                 context.applicationContext,
                 GrowAssistantDb::class.java,
                 "growassistant.db"
-            ).addMigrations(MIGRATION_GROW_1_2).build().also { instance = it }
+            ).addMigrations(MIGRATION_GROW_1_2, MIGRATION_GROW_2_3).build().also { instance = it }
         }
     }
 }
@@ -112,5 +113,13 @@ private val MIGRATION_GROW_1_2 = object : androidx.room.migration.Migration(1, 2
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS plant_identification_history (id TEXT NOT NULL, resultJson TEXT NOT NULL, imagePathsJson TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_plant_identification_history_createdAt ON plant_identification_history(createdAt)")
+    }
+}
+
+
+/** v2 -> v3 stores remote guide cover images for richer guide cards. */
+private val MIGRATION_GROW_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE grow_guides ADD COLUMN coverPhotoUrl TEXT")
     }
 }
