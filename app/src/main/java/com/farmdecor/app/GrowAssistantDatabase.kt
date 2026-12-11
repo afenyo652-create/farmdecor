@@ -88,7 +88,6 @@ interface PlantIdentificationHistoryDao {
     @Query("DELETE FROM plant_identification_history WHERE id IN (:ids)")
     suspend fun deleteMany(ids: List<String>)
 }
-}
 
 @Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class], version = 2, exportSchema = true)
 abstract class GrowAssistantDb : RoomDatabase() {
