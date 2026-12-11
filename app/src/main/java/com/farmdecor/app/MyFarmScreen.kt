@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable fun MyFarm(vm: FarmViewModel, fullTools: Boolean = true, onFullTools: (Boolean) -> Unit = {}) {
     val acts by vm.activities.collectAsStateWithLifecycle(); val batches by vm.batches.collectAsStateWithLifecycle(); val recs by vm.records.collectAsStateWithLifecycle()
-    var show by remember { mutableStateOf(false) }; var confirmDel by remember { mutableStateOf<FarmActivity?>(null) }
+    var show by remember { mutableStateOf(false) }; var confirmDel by remember { mutableStateOf<FarmActivity?>(null) }; var editingActivity by remember { mutableStateOf<FarmActivity?>(null) }
     val ctx = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -59,17 +59,27 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                     Text(stringResource(R.string.today_money, money(spent(r)), money(earned(r))))
                 }
                 Text(stringResource(R.string.based_only_on_what), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { confirmDel = a }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.delete_activity)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { editingActivity = a }) { Text("Edit") }
+                    TextButton(onClick = { confirmDel = a }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.delete_activity)) }
+                }
             } } } }
     }
     confirmDel?.let { a -> AlertDialog(onDismissRequest = { confirmDel = null }, title = { Text("Delete ${a.name}?") },
         text = { Text(stringResource(R.string.this_also_deletes_all)) },
         confirmButton = { TextButton(onClick = { vm.deleteActivity(a.id); confirmDel = null }) { Text(stringResource(R.string.delete)) } },
         dismissButton = { TextButton(onClick = { confirmDel = null }) { Text(stringResource(R.string.cancel)) } }) }
+    editingActivity?.let { activity ->
+        var name by remember(activity.id) { mutableStateOf(activity.name) }
+        AlertDialog(onDismissRequest = { editingActivity = null }, title = { Text("Edit activity") },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Activity name") }, singleLine = true) },
+            confirmButton = { TextButton(enabled = name.isNotBlank() && name.trim() != activity.name, onClick = { vm.updateActivity(activity.copy(name = name.trim())); editingActivity = null }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { editingActivity = null }) { Text(stringResource(R.string.cancel)) } })
+    }
     if (show) { var n by remember { mutableStateOf("") }; var t by remember { mutableStateOf(ActivityType.CROPS) }
         AlertDialog(onDismissRequest = { show = false }, title = { Text(stringResource(R.string.new_activity)) },
             text = { Column { OutlinedTextField(n, { n = it }, label = { Text(stringResource(R.string.name_e_g_backyard)) })
                 Spacer(Modifier.height(8.dp)); ActivityType.entries.chunked(3).forEach { Chips(it, t, { x -> x.label }) { v -> t = v } } } },
-            confirmButton = { TextButton(onClick = { if (n.isNotBlank()) vm.addActivity(n.trim(), t); show = false }) { Text(stringResource(R.string.save)) } },
+            confirmButton = { TextButton(enabled = n.isNotBlank(), onClick = { vm.addActivity(n.trim(), t); show = false }) { Text(stringResource(R.string.save)) } },
             dismissButton = { TextButton(onClick = { show = false }) { Text(stringResource(R.string.cancel)) } }) }
 }
