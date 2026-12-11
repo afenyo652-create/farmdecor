@@ -628,6 +628,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     onValueChange = { healthCropName = it.take(120) },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Crop or plant name (optional)") },
+                    supportingText = { Text("This labels your saved check; the assessment is based on the photographs.") },
                     singleLine = true
                 )
                 Button(
@@ -686,7 +687,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     result.results.forEachIndexed { index, candidate ->
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${index + 1}. ${candidate.name}", style = MaterialTheme.typography.bodyLarge)
-                            Text("EPPO: ${candidate.eppoCode} · Similarity score: ${(candidate.confidence * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("EPPO: ${candidate.eppoCode} · Confidence: ${(candidate.confidence * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Text(result.message.orEmpty(), style = MaterialTheme.typography.bodySmall)
