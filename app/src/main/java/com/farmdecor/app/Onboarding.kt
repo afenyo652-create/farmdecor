@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.sp
                 FilterChip(selected = !sells, onClick = { sells = false }, label = { Text(stringResource(R.string.onboarding_home)) })
                 FilterChip(selected = sells, onClick = { sells = true }, label = { Text(stringResource(R.string.onboarding_sell)) }) }
             Button(onClick = {
-                vm.addActivityWithStock(name.trim().ifBlank { "My ${type.label.lowercase()}" }, type, countVal ?: 0.0)
-                onDone(if (sells) UiMode.BUSINESS else UiMode.HOME) }, modifier = Modifier.fillMaxWidth(), enabled = countOk) { Text(stringResource(R.string.onboarding_start)) }
+                vm.addActivityWithStock(name.trim(), type, countVal ?: 0.0)
+                onDone(if (sells) UiMode.BUSINESS else UiMode.HOME) }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank() && countOk) { Text(stringResource(R.string.onboarding_start)) }
             TextButton(onClick = { onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
         }
     }
