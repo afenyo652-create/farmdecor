@@ -756,6 +756,11 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     match?.candidates.orEmpty().drop(1).forEach { candidate ->
                         Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
                     }
+                    savedResult?.farmDecorPlant?.let { plant ->
+                        Text("Farm Decor catalogue: ${plant.name}", style = MaterialTheme.typography.titleSmall)
+                        Text(if (plant.guideAvailable) "Growing guidance is available." else "No growing guide is currently available.")
+                    }
+                    savedResult?.guides.orEmpty().forEach { guide -> Text("• ${guide.title}") }
                     Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
                 }
             },
