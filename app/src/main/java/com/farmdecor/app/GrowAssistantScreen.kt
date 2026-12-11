@@ -35,6 +35,7 @@ import androidx.camera.core.Preview
 import androidx.camera.core.ImageCapture.OutputFileOptions
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -379,6 +380,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                     selectedPhotos = selectedPhotos + prepared
                     identification = null
+                    healthResult = null
+                    healthError = null
                     identificationError = null
                     photoProcessing = false
                     permissionMessage = when {
@@ -402,6 +405,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     try {
                         val prepared = compressGrowPhoto(context, uri)
                         selectedPhotos = selectedPhotos + prepared
+                        healthResult = null
+                        healthError = null
                         permissionMessage = null
                     } catch (error: Exception) {
                         Log.e("GrowAssistantPhoto", "Camera preparation failed", error)
@@ -485,6 +490,8 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 TextButton(onClick = {
                                     selectedPhotos = selectedPhotos.filterIndexed { itemIndex, _ -> itemIndex != index }
                                     identification = null
+                                    healthResult = null
+                                    healthError = null
                                 }) { Text("Remove photo") }
                             }
                         }
@@ -549,7 +556,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         enabled = selectedPhotos.size < 5,
                         onClick = { photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
                     ) { Text("Choose more photos") }
-                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null }) { Text("Clear photos") }
+                    OutlinedButton(onClick = { selectedPhotos = emptyList(); identification = null; healthResult = null; healthError = null }) { Text("Clear photos") }
                 }
             }
         }
@@ -703,10 +710,14 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         diseaseHistoryItems.take(20).forEach { item ->
                             val savedPaths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
                             val savedResult = runCatching { GrowAssistantJson.instance.decodeFromString<DiseaseIdentificationDto>(item.resultJson) }.getOrNull()
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxWidth().clickable {
+                                healthResult = savedResult
+                                healthCropName = savedResult?.cropName.orEmpty()
+                                showAllHealthHistory = false
+                            }, verticalAlignment = Alignment.CenterVertically) {
                                 AsyncImage(
                                     model = savedPaths.firstOrNull()?.let { File(it) },
-                                    contentDescription = "Plant health check photograph",
+                                    contentDescription = "Open saved plant health check",
                                     modifier = Modifier.width(64.dp).aspectRatio(1f)
                                 )
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
