@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
@@ -40,6 +41,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 
 
 import androidx.compose.material3.MaterialTheme
@@ -136,8 +138,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var isLoadingGuide by remember { mutableStateOf<String?>(null) }
     var guideError by remember { mutableStateOf<String?>(null) }
     var guideSyncMessage by remember { mutableStateOf<String?>(null) }
-    val guideDao = remember { GrowAssistantDb.get(context).guides() }
+    val growDb = remember { GrowAssistantDb.get(context) }
+    val guideDao = remember { growDb.guides() }
+    val historyDao = remember { growDb.history() }
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
+    var historyLimit by remember { mutableStateOf(20) }
+    val historyItems by historyDao.observeHistory(historyLimit).collectAsState(initial = emptyList())
+    val historyCount by historyDao.observeCount().collectAsState(initial = 0)
+    var showHistoryDialog by remember { mutableStateOf(false) }
+    var selectedHistoryIds by remember { mutableStateOf(setOf<String>()) }
+    var openedHistory by remember { mutableStateOf<PlantIdentificationHistoryEntity?>(null) }
     var openedGuideId by remember { mutableStateOf<String?>(null) }
     val openedGuide = guides.firstOrNull { it.guideId == openedGuideId }
 
@@ -259,7 +269,10 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Identify a plant", style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Identify a plant", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showHistoryDialog = true; selectedHistoryIds = emptySet(); historyLimit = 20 }) { Text("ⓘ History") }
+                }
                 Text("Take a clear photo of the whole plant, leaf, flower or fruit. You can also choose a photo already on your phone.")
                 Button(
                     modifier = Modifier.fillMaxWidth(),
@@ -333,6 +346,23 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error?.toString() ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
+                                    runCatching {
+                                        val historyId = UUID.randomUUID().toString()
+                                        val savedImages = withContext(Dispatchers.IO) {
+                                            persistIdentificationPhotos(context, photos, historyId)
+                                        }
+                                        historyDao.insert(
+                                            PlantIdentificationHistoryEntity(
+                                                id = historyId,
+                                                resultJson = GrowAssistantJson.instance.encodeToString(response),
+                                                imagePathsJson = GrowAssistantJson.instance.encodeToString(savedImages),
+                                                createdAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                    }.onFailure { error ->
+                                        Log.e("GrowAssistantHistory", "Could not save plant identification history", error)
+                                        identificationError = "Plant identified, but its history could not be saved on this device."
+                                    }
                                 } catch (error: Exception) {
                                     identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
                                 } finally {
@@ -474,6 +504,95 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         Spacer(Modifier.height(8.dp))
     }
 
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false; selectedHistoryIds = emptySet() },
+            title = { Text("Plant identification history · $historyCount") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (historyItems.isEmpty()) {
+                        Text("Your identified plants will appear here with their photographs.")
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${historyItems.size} of $historyCount shown", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                selectedHistoryIds = if (selectedHistoryIds.size == historyItems.size) emptySet() else historyItems.map { it.id }.toSet()
+                            }) { Text(if (selectedHistoryIds.size == historyItems.size) "Clear selection" else "Select all") }
+                        }
+                        if (selectedHistoryIds.isNotEmpty()) {
+                            TextButton(onClick = {
+                                val chosen = historyItems.filter { it.id in selectedHistoryIds }
+                                scope.launch {
+                                    chosen.forEach { removeIdentificationImages(it) }
+                                    historyDao.deleteMany(chosen.map { it.id })
+                                    selectedHistoryIds = emptySet()
+                                }
+                            }) { Text("Delete selected (${selectedHistoryIds.size})", color = MaterialTheme.colorScheme.error) }
+                        }
+                        historyItems.forEach { item ->
+                            val savedPaths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+                            val savedResult = runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull()
+                            FarmCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = item.id in selectedHistoryIds, onCheckedChange = { checked ->
+                                            selectedHistoryIds = if (checked) selectedHistoryIds + item.id else selectedHistoryIds - item.id
+                                        })
+                                        AsyncImage(model = savedPaths.firstOrNull()?.let { File(it) }, contentDescription = "Identified plant photograph", modifier = Modifier.width(76.dp).aspectRatio(1f))
+                                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                            Text(savedResult?.identification?.commonName ?: savedResult?.identification?.scientificName ?: "Plant identification", style = MaterialTheme.typography.titleSmall)
+                                            Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                                            savedResult?.identification?.confidence?.let { confidenceLabel(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("View result") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                removeIdentificationImages(item)
+                                                historyDao.delete(item.id)
+                                                selectedHistoryIds = selectedHistoryIds - item.id
+                                            }
+                                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
+                            }
+                        }
+                        if (historyItems.size < historyCount) {
+                            OutlinedButton(onClick = { historyLimit += 20 }, modifier = Modifier.fillMaxWidth()) { Text("Load more") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false; selectedHistoryIds = emptySet() }) { Text("Close") } }
+        )
+    }
+
+    openedHistory?.let { item ->
+        val savedResult = remember(item.id) { runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull() }
+        val savedPaths = remember(item.id) { runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList()) }
+        AlertDialog(
+            onDismissRequest = { openedHistory = null },
+            title = { Text("Identification result") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    savedPaths.forEachIndexed { index, path ->
+                        AsyncImage(model = File(path), contentDescription = "Plant photograph ${index + 1}", modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+                    }
+                    val match = savedResult?.identification
+                    Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
+                    match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    match?.confidence?.let { confidenceLabel(it) }?.let { Text("Identification confidence: $it", style = MaterialTheme.typography.bodySmall) }
+                    match?.candidates.orEmpty().drop(1).forEach { candidate ->
+                        Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
+                    }
+                    Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { openedHistory = null }) { Text("Close") } }
+        )
+    }
+
     if (showAddToFarm) {
         val plantName = identification?.farmDecorPlant?.name
             ?: identification?.identification?.commonName
@@ -567,6 +686,24 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     }
 }
 
+
+private fun persistIdentificationPhotos(context: Context, photos: List<Uri>, historyId: String): List<String> {
+    val directory = File(context.filesDir, "grow-assistant-history/$historyId")
+    if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("Could not create identification history storage.")
+    return photos.mapIndexed { index, uri ->
+        val destination = File(directory, "photo-${index + 1}.jpg")
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("An identification photo could not be saved.")
+        input.use { source -> FileOutputStream(destination).use { output -> source.copyTo(output) } }
+        destination.absolutePath
+    }
+}
+
+private fun removeIdentificationImages(item: PlantIdentificationHistoryEntity) {
+    val paths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+    paths.forEach { path -> runCatching { File(path).delete() } }
+    paths.firstOrNull()?.let { runCatching { File(it).parentFile?.deleteRecursively() } }
+}
 
 private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<GuideSummaryDto>) {
     remoteGuides.forEach { remote ->
