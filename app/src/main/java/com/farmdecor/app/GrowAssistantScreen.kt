@@ -75,6 +75,16 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
+private fun confidenceLabel(score: Double): String? {
+    if (!score.isFinite() || score < 0.0) return null
+    val normalized = if (score <= 1.0) score else if (score <= 100.0) score / 100.0 else return null
+    return when {
+        normalized >= 0.70 -> "Strong match"
+        normalized >= 0.40 -> "Possible match"
+        else -> "Uncertain identification"
+    }
+}
+
 private data class OfflineGuide(
     val id: String,
     val title: String,
@@ -363,8 +373,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
                     match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     match?.confidence?.let { score ->
-                        val shown = if (score in 0.0..1.0) "${(score * 100).toInt()}%" else score.toString()
-                        Text("Provider confidence: $shown", style = MaterialTheme.typography.bodySmall)
+                        confidenceLabel(score)?.let { label ->
+                            Text("Identification confidence: $label", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     if (match?.candidates.orEmpty().size > 1) {
                         Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
