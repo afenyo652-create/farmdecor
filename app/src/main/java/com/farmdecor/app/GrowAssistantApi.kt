@@ -223,7 +223,7 @@ class GrowAssistantApi(
             .addFormDataPart("crop_name", cropName.trim().take(120))
         images.forEachIndexed { index, bytes ->
             multipartBuilder.addFormDataPart("images[]", "plant-health-" + (index + 1) + ".jpg", bytes.toRequestBody("image/jpeg".toMediaType()))
-            multipartBuilder.addFormDataPart("organs", "auto")
+            multipartBuilder.addFormDataPart("organs[]", "auto")
         }
         executeAuthenticatedJson(
             Request.Builder().url(endpoint("grow/disease-identify"))
