@@ -64,6 +64,25 @@ data class IdentifyResponseDto(
 )
 
 @Serializable
+data class DiseaseCandidateDto(
+    @SerialName("eppo_code") val eppoCode: String,
+    val name: String,
+    val confidence: Double
+)
+
+@Serializable
+data class DiseaseIdentificationDto(
+    val success: Boolean,
+    @SerialName("request_id") val requestId: String? = null,
+    @SerialName("assessment_status") val assessmentStatus: String = "inconclusive",
+    @SerialName("crop_name") val cropName: String? = null,
+    val results: List<DiseaseCandidateDto> = emptyList(),
+    val message: String? = null,
+    val disclaimer: String? = null,
+    @SerialName("provider_version") val providerVersion: String? = null
+)
+
+@Serializable
 data class GuideCategoryDto(
     val id: Long,
     val name: String,
@@ -184,6 +203,30 @@ class GrowAssistantApi(
         }
         executeAuthenticatedJson(
             Request.Builder().url(endpoint("grow/identify"))
+                .header("Accept", "application/json")
+                .post(multipartBuilder.build())
+                .build(),
+            context
+        )
+    }
+
+    suspend fun identifyDisease(
+        context: Context,
+        images: List<ByteArray>,
+        cropName: String = ""
+    ): DiseaseIdentificationDto = withContext(Dispatchers.IO) {
+        require(images.isNotEmpty() && images.size <= 5) { "Choose between one and five photos of the same plant." }
+        require(images.all { it.isNotEmpty() }) { "One of the selected photos is empty." }
+        require(images.all { it.size <= MAX_GROW_IMAGE_BYTES }) { "A photo is too large to upload. Please choose a smaller image." }
+        require(images.sumOf { it.size.toLong() } <= MAX_GROW_REQUEST_BYTES) { "The selected photos are too large. Choose fewer or smaller images." }
+        val multipartBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("crop_name", cropName.trim().take(120))
+        images.forEachIndexed { index, bytes ->
+            multipartBuilder.addFormDataPart("images[]", "plant-health-" + (index + 1) + ".jpg", bytes.toRequestBody("image/jpeg".toMediaType()))
+            multipartBuilder.addFormDataPart("organs", "auto")
+        }
+        executeAuthenticatedJson(
+            Request.Builder().url(endpoint("grow/disease-identify"))
                 .header("Accept", "application/json")
                 .post(multipartBuilder.build())
                 .build(),
