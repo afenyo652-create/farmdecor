@@ -230,8 +230,16 @@ class FarmRepository(private val db: FarmDb) {
     }
 
     suspend fun addActivity(name: String, type: ActivityType) = db.withTransaction {
-        val id = dao.insertActivity(FarmActivity(name = name, type = type))
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Activity name is required" }
+        val id = dao.insertActivity(FarmActivity(name = cleanName, type = type))
         dao.insertBatch(Batch(activityId = id, name = defaultBatchName(type), startDate = System.currentTimeMillis())) }
+    suspend fun updateActivity(activity: FarmActivity) = db.withTransaction {
+        val cleanName = activity.name.trim()
+        require(cleanName.isNotBlank()) { "Activity name is required" }
+        require(dao.activitiesOnce().any { it.id == activity.id }) { "This activity is no longer available" }
+        dao.updateActivity(activity.copy(name = cleanName))
+    }
     /** Used by first-run setup: creates the activity, its first batch and (for stock-keeping types) the starting count. */
     suspend fun addActivityWithStock(name: String, type: ActivityType, count: Double) = db.withTransaction {
         val id = dao.insertActivity(FarmActivity(name = name, type = type))
@@ -250,7 +258,7 @@ class FarmRepository(private val db: FarmDb) {
             dao.activitiesOnce().firstOrNull { it.id == existingActivityId && it.type in allowedTypes }
                 ?: throw IllegalArgumentException("The selected farm activity is no longer available")
         } else {
-            val activityName = if (newActivityType == ActivityType.CROPS) "My Crops" else "My Garden"
+            val activityName = cleanName
             val id = dao.insertActivity(FarmActivity(name = activityName, type = newActivityType))
             dao.insertBatch(Batch(activityId = id, name = defaultBatchName(newActivityType), startDate = System.currentTimeMillis()))
             FarmActivity(id = id, name = activityName, type = newActivityType)
@@ -600,6 +608,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     fun addActivity(n: String, t: ActivityType) = viewModelScope.launch { repo.addActivity(n, t) }
+    fun updateActivity(activity: FarmActivity) = viewModelScope.launch { repo.updateActivity(activity) }
     fun addActivityWithStock(n: String, t: ActivityType, count: Double) = viewModelScope.launch { repo.addActivityWithStock(n, t, count) }
     fun addBatch(activityId: Long, name: String) = viewModelScope.launch { repo.addBatch(activityId, name) }
     fun saveRecord(r: FarmRecord) = viewModelScope.launch { repo.saveRecord(r) }
