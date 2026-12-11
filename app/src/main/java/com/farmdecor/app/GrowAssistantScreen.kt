@@ -713,7 +713,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("View result") }
-                                        TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("Print PDF") }
+                                        TextButton(onClick = {
+                                            savedResult?.let { printPlantReports(context, listOf(PlantIdentificationReport(it, savedPaths, createdAt = item.createdAt))) }
+                                        }, enabled = savedResult != null) { Text("Print PDF") }
                                         TextButton(onClick = {
                                             scope.launch {
                                                 removeIdentificationImages(item)
