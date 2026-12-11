@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.text.HtmlCompat
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
@@ -977,17 +978,32 @@ private fun GuideContent(guide: GrowGuideEntity) {
         runCatching { GrowAssistantJson.instance.decodeFromString<List<GuideContentBlockDto>>(guide.content) }
             .getOrDefault(emptyList())
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             when (block.type.lowercase()) {
-                "heading", "subheading" -> Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                "list", "bullets", "steps" -> block.items.forEachIndexed { index, item ->
-                    Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                "heading", "subheading" -> {
+                    Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    block.text?.takeIf { it.isNotBlank() && it != block.heading }?.let { Text(it) }
                 }
-                "image" -> block.imageUrl?.let { url ->
-                    AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                "list", "bullets", "steps" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.items.forEachIndexed { index, item ->
+                        Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                    }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 }
-                "video" -> block.videoUrl?.let { url ->
+                "image" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.imageUrl?.let { url ->
+                        AsyncImage(model = url, contentDescription = block.altText ?: block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                    }
+                    (block.imageCaption ?: block.caption)?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                }
+                "video" -> {
+                    val url = block.videoUrl ?: block.url
                     val platform = block.videoPlatform?.lowercase().orEmpty()
                     val label = when (platform) {
                         "tiktok" -> "Open on TikTok"
@@ -998,21 +1014,50 @@ private fun GuideContent(guide: GrowGuideEntity) {
                     var isPlaying by remember(guide.guideId, url) { mutableStateOf(false) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(block.heading ?: "Video demonstration", style = MaterialTheme.typography.titleSmall)
+                        block.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                        block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
                         if (isPlaying && embedUrl != null) {
                             GuideVideoPlayer(embedUrl, platform)
                             TextButton(onClick = { isPlaying = false }) { Text("Close video") }
                         } else if (embedUrl != null) {
                             Button(onClick = { isPlaying = true }) { Text("Play video") }
                         }
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }) { Text(label) }
+                        url?.takeIf { it.isNotBlank() }?.let { target ->
+                            OutlinedButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                            }) { Text(label) }
+                        }
                     }
                 }
-                "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
-                else -> block.text?.let { Text(it) }
+                "warning" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    Text(block.text ?: block.description.orEmpty(), color = MaterialTheme.colorScheme.error)
+                }
+                "quote", "blockquote" -> {
+                    Text(block.quote ?: block.text.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                    block.attribution?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                "link", "button" -> {
+                    val target = block.url
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    if (!target.isNullOrBlank()) {
+                        OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) } }) {
+                            Text(block.linkText ?: block.heading ?: "Open link")
+                        }
+                    }
+                }
+                "html", "rich_text" -> {
+                    val markup = block.html ?: block.text.orEmpty()
+                    Text(HtmlCompat.fromHtml(markup, HtmlCompat.FROM_HTML_MODE_COMPACT).toString())
+                }
+                else -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    block.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    block.html?.takeIf { it.isNotBlank() }?.let { Text(HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString()) }
+                    block.items.forEach { Text("• $it") }
+                    block.caption?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
             }
         }
     }
