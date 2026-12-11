@@ -7,6 +7,17 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.util.Log
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -33,6 +44,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
@@ -40,6 +52,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 
 
 import androidx.compose.material3.MaterialTheme
@@ -60,9 +73,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.text.HtmlCompat
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import coil.compose.AsyncImage
@@ -72,8 +87,162 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+
+private data class PlantIdentificationReport(
+    val result: IdentifyResponseDto,
+    val imagePaths: List<String> = emptyList(),
+    val imageUris: List<Uri> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+private fun printPlantReports(context: Context, reports: List<PlantIdentificationReport>) {
+    if (reports.isEmpty()) return
+    val file = runCatching { createPlantReportsPdf(context, reports) }.getOrElse { error ->
+        Log.e("GrowAssistantPDF", "Could not create plant identification PDF", error)
+        return
+    }
+    val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+    val pageCount = reports.size
+    manager.print(
+        "Farm Decor plant identification",
+        object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes,
+                cancellationSignal: CancellationSignal,
+                callback: LayoutResultCallback,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal.isCanceled) {
+                    callback.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(file.name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(pageCount)
+                    .build()
+                callback.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<PageRange>,
+                destination: ParcelFileDescriptor,
+                cancellationSignal: CancellationSignal,
+                callback: WriteResultCallback
+            ) {
+                try {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    FileInputStream(file).use { source ->
+                        FileOutputStream(destination.fileDescriptor).use { output -> source.copyTo(output) }
+                    }
+                    callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                } catch (error: Exception) {
+                    callback.onWriteFailed(error.message ?: "The PDF could not be sent to the printer.")
+                } finally {
+                    runCatching { destination.close() }
+                }
+            }
+        },
+        PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+            .build()
+    )
+}
+
+private fun createPlantReportsPdf(context: Context, reports: List<PlantIdentificationReport>): File {
+    val document = PdfDocument()
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 22f; isFakeBoldText = true }
+    val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f; isFakeBoldText = true }
+    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f }
+    val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+    reports.forEachIndexed { index, report ->
+        val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
+        val canvas = page.canvas
+        var y = 42f
+        canvas.drawText("Farm Decor · Grow Assistant", 40f, y, mutedPaint)
+        y += 32f
+        canvas.drawText("Plant identification report", 40f, y, titlePaint)
+        y += 24f
+        val bitmap = report.imagePaths.firstOrNull()?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+            ?: report.imageUris.firstOrNull()?.let { uri ->
+                runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            }
+        if (bitmap != null) {
+            val maxWidth = 515f
+            val maxHeight = 245f
+            val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height)
+            val width = bitmap.width * scale
+            val height = bitmap.height * scale
+            canvas.drawBitmap(bitmap, null, RectF(40f, y, 40f + width, y + height), null)
+            y += height + 24f
+            bitmap.recycle()
+        }
+        val match = report.result.identification
+        val plantName = match?.commonName ?: match?.scientificName ?: "No likely plant match returned"
+        canvas.drawText(plantName.take(65), 40f, y, headingPaint)
+        y += 22f
+        match?.scientificName?.takeIf { it.isNotBlank() }?.let {
+            canvas.drawText(it.take(85), 40f, y, mutedPaint)
+            y += 18f
+        }
+        match?.confidence?.let { confidenceLabel(it) }?.let {
+            canvas.drawText("Identification confidence: $it", 40f, y, bodyPaint)
+            y += 20f
+        }
+        y += 4f
+        if (match?.candidates.orEmpty().size > 1) {
+            canvas.drawText("Other possibilities", 40f, y, headingPaint)
+            y += 20f
+            match?.candidates.orEmpty().drop(1).take(6).forEach { candidate ->
+                val name = candidate.commonName ?: candidate.scientificName ?: "Possible match"
+                canvas.drawText("• $name".take(85), 48f, y, bodyPaint)
+                y += 17f
+            }
+        }
+        report.result.farmDecorPlant?.let { plant ->
+            y += 8f
+            canvas.drawText("Farm Decor catalogue: ${plant.name}", 40f, y, headingPaint)
+            y += 20f
+            canvas.drawText(if (plant.guideAvailable) "Growing guidance is available." else "No growing guide is currently available.", 40f, y, bodyPaint)
+            y += 18f
+        }
+        if (report.result.guides.isNotEmpty()) {
+            y += 8f
+            canvas.drawText("Related growing guides", 40f, y, headingPaint)
+            y += 20f
+            report.result.guides.take(8).forEach { guide ->
+                canvas.drawText("• ${guide.title}".take(90), 48f, y, bodyPaint)
+                y += 17f
+            }
+        }
+        y += 16f
+        canvas.drawText("Identified: ${java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(report.createdAt))}", 40f, y, mutedPaint)
+        canvas.drawText("Identification results are suggestions; verify uncertain matches before acting.", 40f, 812f, mutedPaint)
+        document.finishPage(page)
+    }
+    val directory = File(context.cacheDir, "grow-assistant-reports").apply { mkdirs() }
+    val file = File(directory, "plant-identification-${System.currentTimeMillis()}.pdf")
+    FileOutputStream(file).use { document.writeTo(it) }
+    document.close()
+    return file
+}
+
+private fun confidenceLabel(score: Double): String? {
+    if (!score.isFinite() || score < 0.0) return null
+    val normalized = if (score <= 1.0) score else if (score <= 100.0) score / 100.0 else return null
+    return when {
+        normalized >= 0.70 -> "Strong match"
+        normalized >= 0.40 -> "Possible match"
+        else -> "Uncertain identification"
+    }
+}
 
 private data class OfflineGuide(
     val id: String,
@@ -126,8 +295,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var isLoadingGuide by remember { mutableStateOf<String?>(null) }
     var guideError by remember { mutableStateOf<String?>(null) }
     var guideSyncMessage by remember { mutableStateOf<String?>(null) }
-    val guideDao = remember { GrowAssistantDb.get(context).guides() }
+    val growDb = remember { GrowAssistantDb.get(context) }
+    val guideDao = remember { growDb.guides() }
+    val historyDao = remember { growDb.history() }
     val guides by guideDao.observeGuides().collectAsState(initial = emptyList())
+    var historyLimit by remember { mutableStateOf(20) }
+    val historyItems by historyDao.observeHistory(historyLimit).collectAsState(initial = emptyList())
+    val historyCount by historyDao.observeCount().collectAsState(initial = 0)
+    var showHistoryDialog by remember { mutableStateOf(false) }
+    var selectedHistoryIds by remember { mutableStateOf(setOf<String>()) }
+    var openedHistory by remember { mutableStateOf<PlantIdentificationHistoryEntity?>(null) }
     var openedGuideId by remember { mutableStateOf<String?>(null) }
     val openedGuide = guides.firstOrNull { it.guideId == openedGuideId }
 
@@ -249,7 +426,10 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             colors = FarmCardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Identify a plant", style = MaterialTheme.typography.titleLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Identify a plant", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showHistoryDialog = true; selectedHistoryIds = emptySet(); historyLimit = 20 }) { Text("ⓘ History") }
+                }
                 Text("Take a clear photo of the whole plant, leaf, flower or fruit. You can also choose a photo already on your phone.")
                 Button(
                     modifier = Modifier.fillMaxWidth(),
@@ -323,6 +503,23 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     if (!response.success) throw GrowAssistantApiException(response.message ?: response.error?.toString() ?: "Plant identification was not completed.")
                                     identification = response
                                     cacheGuideSummaries(guideDao, response.guides)
+                                    runCatching {
+                                        val historyId = UUID.randomUUID().toString()
+                                        val savedImages = withContext(Dispatchers.IO) {
+                                            persistIdentificationPhotos(context, photos, historyId)
+                                        }
+                                        historyDao.insert(
+                                            PlantIdentificationHistoryEntity(
+                                                id = historyId,
+                                                resultJson = GrowAssistantJson.instance.encodeToString(response),
+                                                imagePathsJson = GrowAssistantJson.instance.encodeToString(savedImages),
+                                                createdAt = System.currentTimeMillis()
+                                            )
+                                        )
+                                    }.onFailure { error ->
+                                        Log.e("GrowAssistantHistory", "Could not save plant identification history", error)
+                                        identificationError = "Plant identified, but its history could not be saved on this device."
+                                    }
                                 } catch (error: Exception) {
                                     identificationError = error.message ?: "Farm Decor could not identify this plant. Please try again."
                                 } finally {
@@ -363,9 +560,13 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
                     match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     match?.confidence?.let { score ->
-                        val shown = if (score in 0.0..1.0) "${(score * 100).toInt()}%" else score.toString()
-                        Text("Provider confidence: $shown", style = MaterialTheme.typography.bodySmall)
+                        confidenceLabel(score)?.let { label ->
+                            Text("Identification confidence: $label", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
+                    OutlinedButton(onClick = {
+                        printPlantReports(context, listOf(PlantIdentificationReport(result = result, imageUris = selectedPhotos)))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Print result as PDF") }
                     if (match?.candidates.orEmpty().size > 1) {
                         Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
                         match?.candidates.orEmpty().drop(1).forEach { candidate ->
@@ -446,7 +647,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                 }
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column {
+                    if (!guide.coverPhotoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = guide.coverPhotoUrl,
+                            contentDescription = "Cover photograph for ${guide.title}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        )
+                    }
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(guide.title, style = MaterialTheme.typography.titleMedium)
                     Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -454,6 +664,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge
                     )
+                    }
                 }
             }
         }
@@ -461,6 +672,116 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
         guideSyncMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showHistoryDialog = false; selectedHistoryIds = emptySet() },
+            title = { Text("Plant identification history · $historyCount") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (historyItems.isEmpty()) {
+                        Text("Your identified plants will appear here with their photographs.")
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${historyItems.size} of $historyCount shown", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                selectedHistoryIds = if (selectedHistoryIds.size == historyItems.size) emptySet() else historyItems.map { it.id }.toSet()
+                            }) { Text(if (selectedHistoryIds.size == historyItems.size) "Clear selection" else "Select all") }
+                        }
+                        if (selectedHistoryIds.isNotEmpty()) {
+                            TextButton(onClick = {
+                                val chosen = historyItems.filter { it.id in selectedHistoryIds }
+                                printPlantReports(context, chosen.mapNotNull { item ->
+                                    val result = runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull()
+                                    val paths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+                                    result?.let { PlantIdentificationReport(it, paths, createdAt = item.createdAt) }
+                                })
+                            }) { Text("Print selected PDF") }
+                            TextButton(onClick = {
+                                val chosen = historyItems.filter { it.id in selectedHistoryIds }
+                                scope.launch {
+                                    chosen.forEach { removeIdentificationImages(it) }
+                                    historyDao.deleteMany(chosen.map { it.id })
+                                    selectedHistoryIds = emptySet()
+                                }
+                            }) { Text("Delete selected (${selectedHistoryIds.size})", color = MaterialTheme.colorScheme.error) }
+                        }
+                        historyItems.forEach { item ->
+                            val savedPaths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+                            val savedResult = runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull()
+                            FarmCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = item.id in selectedHistoryIds, onCheckedChange = { checked ->
+                                            selectedHistoryIds = if (checked) selectedHistoryIds + item.id else selectedHistoryIds - item.id
+                                        })
+                                        AsyncImage(model = savedPaths.firstOrNull()?.let { File(it) }, contentDescription = "Identified plant photograph", modifier = Modifier.width(76.dp).aspectRatio(1f))
+                                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                            Text(savedResult?.identification?.commonName ?: savedResult?.identification?.scientificName ?: "Plant identification", style = MaterialTheme.typography.titleSmall)
+                                            Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                                            savedResult?.identification?.confidence?.let { confidenceLabel(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("View result") }
+                                        TextButton(onClick = {
+                                            savedResult?.let { printPlantReports(context, listOf(PlantIdentificationReport(it, savedPaths, createdAt = item.createdAt))) }
+                                        }, enabled = savedResult != null) { Text("Print PDF") }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                removeIdentificationImages(item)
+                                                historyDao.delete(item.id)
+                                                selectedHistoryIds = selectedHistoryIds - item.id
+                                            }
+                                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                    }
+                                }
+                            }
+                        }
+                        if (historyItems.size < historyCount) {
+                            OutlinedButton(onClick = { historyLimit += 20 }, modifier = Modifier.fillMaxWidth()) { Text("Load more") }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false; selectedHistoryIds = emptySet() }) { Text("Close") } }
+        )
+    }
+
+    openedHistory?.let { item ->
+        val savedResult = remember(item.id) { runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull() }
+        val savedPaths = remember(item.id) { runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList()) }
+        AlertDialog(
+            onDismissRequest = { openedHistory = null },
+            title = { Text("Identification result") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    savedPaths.forEachIndexed { index, path ->
+                        AsyncImage(model = File(path), contentDescription = "Plant photograph ${index + 1}", modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+                    }
+                    val match = savedResult?.identification
+                    Text(match?.commonName ?: match?.scientificName ?: "No likely plant match returned", style = MaterialTheme.typography.titleMedium)
+                    match?.scientificName?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    match?.confidence?.let { confidenceLabel(it) }?.let { Text("Identification confidence: $it", style = MaterialTheme.typography.bodySmall) }
+                    match?.candidates.orEmpty().drop(1).forEach { candidate ->
+                        Text("• ${candidate.commonName ?: candidate.scientificName ?: "Possible match"}")
+                    }
+                    savedResult?.farmDecorPlant?.let { plant ->
+                        Text("Farm Decor catalogue: ${plant.name}", style = MaterialTheme.typography.titleSmall)
+                        Text(if (plant.guideAvailable) "Growing guidance is available." else "No growing guide is currently available.")
+                    }
+                    savedResult?.guides.orEmpty().forEach { guide -> Text("• ${guide.title}") }
+                    Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { openedHistory = null }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    savedResult?.let { printPlantReports(context, listOf(PlantIdentificationReport(it, savedPaths, createdAt = item.createdAt))) }
+                }, enabled = savedResult != null) { Text("Print PDF") }
+            }
+        )
     }
 
     if (showAddToFarm) {
@@ -557,6 +878,24 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
 }
 
 
+private fun persistIdentificationPhotos(context: Context, photos: List<Uri>, historyId: String): List<String> {
+    val directory = File(context.filesDir, "grow-assistant-history/$historyId")
+    if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("Could not create identification history storage.")
+    return photos.mapIndexed { index, uri ->
+        val destination = File(directory, "photo-${index + 1}.jpg")
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("An identification photo could not be saved.")
+        input.use { source -> FileOutputStream(destination).use { output -> source.copyTo(output) } }
+        destination.absolutePath
+    }
+}
+
+private fun removeIdentificationImages(item: PlantIdentificationHistoryEntity) {
+    val paths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+    paths.forEach { path -> runCatching { File(path).delete() } }
+    paths.firstOrNull()?.let { runCatching { File(it).parentFile?.deleteRecursively() } }
+}
+
 private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<GuideSummaryDto>) {
     remoteGuides.forEach { remote ->
         val key = "server-${remote.id}"
@@ -567,6 +906,7 @@ private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<Gu
                 title = remote.title,
                 summary = remote.shortDescription,
                 content = cached?.content.orEmpty(),
+                coverPhotoUrl = remote.coverPhotoUrl ?: cached?.coverPhotoUrl,
                 contentFormat = cached?.contentFormat ?: "blocks-json",
                 contentVersion = cached?.contentVersion ?: 1,
                 lastFetchedAt = System.currentTimeMillis(),
@@ -655,17 +995,32 @@ private fun GuideContent(guide: GrowGuideEntity) {
         runCatching { GrowAssistantJson.instance.decodeFromString<List<GuideContentBlockDto>>(guide.content) }
             .getOrDefault(emptyList())
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block ->
             when (block.type.lowercase()) {
-                "heading", "subheading" -> Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                "list", "bullets", "steps" -> block.items.forEachIndexed { index, item ->
-                    Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                "heading", "subheading" -> {
+                    Text(block.heading ?: block.text.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                    block.text?.takeIf { it.isNotBlank() && it != block.heading }?.let { Text(it) }
                 }
-                "image" -> block.imageUrl?.let { url ->
-                    AsyncImage(model = url, contentDescription = block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                "list", "bullets", "steps" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.items.forEachIndexed { index, item ->
+                        Text(if (block.type.lowercase() == "steps") "${index + 1}. $item" else "• $item")
+                    }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 }
-                "video" -> block.videoUrl?.let { url ->
+                "image" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.imageUrl?.let { url ->
+                        AsyncImage(model = url, contentDescription = block.altText ?: block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
+                    }
+                    (block.imageCaption ?: block.caption)?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                }
+                "video" -> {
+                    val url = block.videoUrl ?: block.url
                     val platform = block.videoPlatform?.lowercase().orEmpty()
                     val label = when (platform) {
                         "tiktok" -> "Open on TikTok"
@@ -676,21 +1031,50 @@ private fun GuideContent(guide: GrowGuideEntity) {
                     var isPlaying by remember(guide.guideId, url) { mutableStateOf(false) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(block.heading ?: "Video demonstration", style = MaterialTheme.typography.titleSmall)
+                        block.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                        block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
                         if (isPlaying && embedUrl != null) {
                             GuideVideoPlayer(embedUrl, platform)
                             TextButton(onClick = { isPlaying = false }) { Text("Close video") }
                         } else if (embedUrl != null) {
                             Button(onClick = { isPlaying = true }) { Text("Play video") }
                         }
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }) { Text(label) }
+                        url?.takeIf { it.isNotBlank() }?.let { target ->
+                            OutlinedButton(onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) }
+                            }) { Text(label) }
+                        }
                     }
                 }
-                "warning" -> Text(block.text.orEmpty(), color = MaterialTheme.colorScheme.error)
-                else -> block.text?.let { Text(it) }
+                "warning" -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    Text(block.text ?: block.description.orEmpty(), color = MaterialTheme.colorScheme.error)
+                }
+                "quote", "blockquote" -> {
+                    Text(block.quote ?: block.text.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+                    block.attribution?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                "link", "button" -> {
+                    val target = block.url
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    if (!target.isNullOrBlank()) {
+                        OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target))) } }) {
+                            Text(block.linkText ?: block.heading ?: "Open link")
+                        }
+                    }
+                }
+                "html", "rich_text" -> {
+                    val markup = block.html ?: block.text.orEmpty()
+                    Text(HtmlCompat.fromHtml(markup, HtmlCompat.FROM_HTML_MODE_COMPACT).toString())
+                }
+                else -> {
+                    block.heading?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    block.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                    block.html?.takeIf { it.isNotBlank() }?.let { Text(HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString()) }
+                    block.items.forEach { Text("• $it") }
+                    block.caption?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
             }
         }
     }

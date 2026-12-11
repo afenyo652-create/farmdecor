@@ -21,6 +21,7 @@ data class GrowGuideEntity(
     @PrimaryKey val guideId: String,
     val title: String,
     val summary: String,
+    val coverPhotoUrl: String? = null,
     /** Plain text for bundled fallback guides; structured JSON payloads can use the same field later. */
     val content: String,
     val contentFormat: String = "plain",
@@ -28,6 +29,14 @@ data class GrowGuideEntity(
     val lastFetchedAt: Long = 0L,
     val isBookmarked: Boolean = false,
     val isSavedOffline: Boolean = true
+)
+
+@Entity(tableName = "plant_identification_history", indices = [androidx.room.Index("createdAt")])
+data class PlantIdentificationHistoryEntity(
+    @PrimaryKey val id: String,
+    val resultJson: String,
+    val imagePathsJson: String,
+    val createdAt: Long
 )
 
 @Dao
@@ -63,9 +72,28 @@ interface GrowGuideDao {
     suspend fun setSavedOffline(guideId: String, saved: Boolean)
 }
 
-@Database(entities = [GrowGuideEntity::class], version = 1, exportSchema = true)
+@Dao
+interface PlantIdentificationHistoryDao {
+    @Query("SELECT * FROM plant_identification_history ORDER BY createdAt DESC LIMIT :limit")
+    fun observeHistory(limit: Int): Flow<List<PlantIdentificationHistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM plant_identification_history")
+    fun observeCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: PlantIdentificationHistoryEntity)
+
+    @Query("DELETE FROM plant_identification_history WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM plant_identification_history WHERE id IN (:ids)")
+    suspend fun deleteMany(ids: List<String>)
+}
+
+@Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class], version = 3, exportSchema = true)
 abstract class GrowAssistantDb : RoomDatabase() {
     abstract fun guides(): GrowGuideDao
+    abstract fun history(): PlantIdentificationHistoryDao
 
     companion object {
         @Volatile private var instance: GrowAssistantDb? = null
@@ -75,7 +103,23 @@ abstract class GrowAssistantDb : RoomDatabase() {
                 context.applicationContext,
                 GrowAssistantDb::class.java,
                 "growassistant.db"
-            ).build().also { instance = it }
+            ).addMigrations(MIGRATION_GROW_1_2, MIGRATION_GROW_2_3).build().also { instance = it }
         }
+    }
+}
+
+/** v1 -> v2 adds durable plant identification history without touching farm records. */
+private val MIGRATION_GROW_1_2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS plant_identification_history (id TEXT NOT NULL, resultJson TEXT NOT NULL, imagePathsJson TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_plant_identification_history_createdAt ON plant_identification_history(createdAt)")
+    }
+}
+
+
+/** v2 -> v3 stores remote guide cover images for richer guide cards. */
+private val MIGRATION_GROW_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE grow_guides ADD COLUMN coverPhotoUrl TEXT")
     }
 }

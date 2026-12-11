@@ -356,6 +356,7 @@ data class GpsDraftBoundaryPoint(
     @Query("SELECT * FROM Batch") suspend fun batchesOnce(): List<Batch>
     @Query("SELECT * FROM FarmRecord") suspend fun recordsOnce(): List<FarmRecord>
     @Insert suspend fun insertActivity(a: FarmActivity): Long
+    @Update suspend fun updateActivity(a: FarmActivity)
     @Insert suspend fun insertBatch(b: Batch): Long
     @Insert suspend fun insertRecord(r: FarmRecord): Long
     @Update suspend fun updateBatch(b: Batch)
