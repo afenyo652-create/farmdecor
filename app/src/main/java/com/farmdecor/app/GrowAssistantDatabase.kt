@@ -98,6 +98,24 @@ interface PlantIdentificationHistoryDao {
     suspend fun deleteMany(ids: List<String>)
 }
 
+@Dao
+interface DiseaseIdentificationHistoryDao {
+    @Query("SELECT * FROM disease_identification_history ORDER BY createdAt DESC LIMIT :limit")
+    fun observeHistory(limit: Int): Flow<List<DiseaseIdentificationHistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM disease_identification_history")
+    fun observeCount(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: DiseaseIdentificationHistoryEntity)
+
+    @Query("DELETE FROM disease_identification_history WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM disease_identification_history WHERE id IN (:ids)")
+    suspend fun deleteMany(ids: List<String>)
+}
+
 @Database(entities = [GrowGuideEntity::class, PlantIdentificationHistoryEntity::class, DiseaseIdentificationHistoryEntity::class], version = 4, exportSchema = true)
 abstract class GrowAssistantDb : RoomDatabase() {
     abstract fun guides(): GrowGuideDao
