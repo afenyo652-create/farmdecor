@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -646,7 +647,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                 }
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column {
+                    if (!guide.coverPhotoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = guide.coverPhotoUrl,
+                            contentDescription = "Cover photograph for ${guide.title}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        )
+                    }
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(guide.title, style = MaterialTheme.typography.titleMedium)
                     Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
                     Text(
@@ -654,6 +664,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         color = MaterialTheme.colorScheme.primary,
                         style = MaterialTheme.typography.labelLarge
                     )
+                    }
                 }
             }
         }
@@ -895,6 +906,7 @@ private suspend fun cacheGuideSummaries(dao: GrowGuideDao, remoteGuides: List<Gu
                 title = remote.title,
                 summary = remote.shortDescription,
                 content = cached?.content.orEmpty(),
+                coverPhotoUrl = remote.coverPhotoUrl ?: cached?.coverPhotoUrl,
                 contentFormat = cached?.contentFormat ?: "blocks-json",
                 contentVersion = cached?.contentVersion ?: 1,
                 lastFetchedAt = System.currentTimeMillis(),
@@ -1003,7 +1015,7 @@ private fun GuideContent(guide: GrowGuideEntity) {
                         AsyncImage(model = url, contentDescription = block.altText ?: block.heading ?: "Guide photograph", modifier = Modifier.fillMaxWidth())
                     }
                     (block.imageCaption ?: block.caption)?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     block.text?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 }
