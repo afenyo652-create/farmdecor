@@ -7,6 +7,17 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.util.Log
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -74,8 +85,152 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.UUID
+
+private data class PlantIdentificationReport(
+    val result: IdentifyResponseDto,
+    val imagePaths: List<String> = emptyList(),
+    val imageUris: List<Uri> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+private fun printPlantReports(context: Context, reports: List<PlantIdentificationReport>) {
+    if (reports.isEmpty()) return
+    val file = runCatching { createPlantReportsPdf(context, reports) }.getOrElse { error ->
+        Log.e("GrowAssistantPDF", "Could not create plant identification PDF", error)
+        return
+    }
+    val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+    val pageCount = reports.size
+    manager.print(
+        "Farm Decor plant identification",
+        object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes,
+                cancellationSignal: CancellationSignal,
+                callback: LayoutResultCallback,
+                extras: Bundle?
+            ) {
+                if (cancellationSignal.isCanceled) {
+                    callback.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(file.name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(pageCount)
+                    .build()
+                callback.onLayoutFinished(info, true)
+            }
+
+            override fun onWrite(
+                pages: Array<PageRange>,
+                destination: ParcelFileDescriptor,
+                cancellationSignal: CancellationSignal,
+                callback: WriteResultCallback
+            ) {
+                try {
+                    if (cancellationSignal.isCanceled) {
+                        callback.onWriteCancelled()
+                        return
+                    }
+                    FileInputStream(file).use { source ->
+                        FileOutputStream(destination.fileDescriptor).use { output -> source.copyTo(output) }
+                    }
+                    callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                } catch (error: Exception) {
+                    callback.onWriteFailed(error.message ?: "The PDF could not be sent to the printer.")
+                } finally {
+                    runCatching { destination.close() }
+                }
+            }
+        },
+        PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+            .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+            .build()
+    )
+}
+
+private fun createPlantReportsPdf(context: Context, reports: List<PlantIdentificationReport>): File {
+    val document = PdfDocument()
+    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 22f; isFakeBoldText = true }
+    val headingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f; isFakeBoldText = true }
+    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12f }
+    val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 10f }
+    reports.forEachIndexed { index, report ->
+        val page = document.startPage(PdfDocument.PageInfo.Builder(595, 842, index + 1).create())
+        val canvas = page.canvas
+        var y = 42f
+        canvas.drawText("Farm Decor · Grow Assistant", 40f, y, mutedPaint)
+        y += 32f
+        canvas.drawText("Plant identification report", 40f, y, titlePaint)
+        y += 24f
+        val bitmap = report.imagePaths.firstOrNull()?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+            ?: report.imageUris.firstOrNull()?.let { uri ->
+                runCatching { context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            }
+        if (bitmap != null) {
+            val maxWidth = 515f
+            val maxHeight = 245f
+            val scale = minOf(maxWidth / bitmap.width, maxHeight / bitmap.height)
+            val width = bitmap.width * scale
+            val height = bitmap.height * scale
+            canvas.drawBitmap(bitmap, null, RectF(40f, y, 40f + width, y + height), null)
+            y += height + 24f
+            bitmap.recycle()
+        }
+        val match = report.result.identification
+        val plantName = match?.commonName ?: match?.scientificName ?: "No likely plant match returned"
+        canvas.drawText(plantName.take(65), 40f, y, headingPaint)
+        y += 22f
+        match?.scientificName?.takeIf { it.isNotBlank() }?.let {
+            canvas.drawText(it.take(85), 40f, y, mutedPaint)
+            y += 18f
+        }
+        match?.confidence?.let { confidenceLabel(it) }?.let {
+            canvas.drawText("Identification confidence: $it", 40f, y, bodyPaint)
+            y += 20f
+        }
+        y += 4f
+        if (match?.candidates.orEmpty().size > 1) {
+            canvas.drawText("Other possibilities", 40f, y, headingPaint)
+            y += 20f
+            match.candidates.drop(1).take(6).forEach { candidate ->
+                val name = candidate.commonName ?: candidate.scientificName ?: "Possible match"
+                canvas.drawText("• $name".take(85), 48f, y, bodyPaint)
+                y += 17f
+            }
+        }
+        report.result.farmDecorPlant?.let { plant ->
+            y += 8f
+            canvas.drawText("Farm Decor catalogue: ${plant.name}", 40f, y, headingPaint)
+            y += 20f
+            canvas.drawText(if (plant.guideAvailable) "Growing guidance is available." else "No growing guide is currently available.", 40f, y, bodyPaint)
+            y += 18f
+        }
+        if (report.result.guides.isNotEmpty()) {
+            y += 8f
+            canvas.drawText("Related growing guides", 40f, y, headingPaint)
+            y += 20f
+            report.result.guides.take(8).forEach { guide ->
+                canvas.drawText("• ${guide.title}".take(90), 48f, y, bodyPaint)
+                y += 17f
+            }
+        }
+        y += 16f
+        canvas.drawText("Identified: ${java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(report.createdAt))}", 40f, y, mutedPaint)
+        canvas.drawText("Identification results are suggestions; verify uncertain matches before acting.", 40f, 812f, mutedPaint)
+        document.finishPage(page)
+    }
+    val directory = File(context.cacheDir, "grow-assistant-reports").apply { mkdirs() }
+    val file = File(directory, "plant-identification-${System.currentTimeMillis()}.pdf")
+    FileOutputStream(file).use { document.writeTo(it) }
+    document.close()
+    return file
+}
 
 private fun confidenceLabel(score: Double): String? {
     if (!score.isFinite() || score < 0.0) return null
@@ -407,6 +562,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                             Text("Identification confidence: $label", style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                    OutlinedButton(onClick = {
+                        printPlantReports(context, listOf(PlantIdentificationReport(result = result, imageUris = selectedPhotos)))
+                    }, modifier = Modifier.fillMaxWidth()) { Text("Print result as PDF") }
                     if (match?.candidates.orEmpty().size > 1) {
                         Text("Other possibilities", style = MaterialTheme.typography.titleSmall)
                         match?.candidates.orEmpty().drop(1).forEach { candidate ->
@@ -522,6 +680,14 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                         if (selectedHistoryIds.isNotEmpty()) {
                             TextButton(onClick = {
                                 val chosen = historyItems.filter { it.id in selectedHistoryIds }
+                                printPlantReports(context, chosen.mapNotNull { item ->
+                                    val result = runCatching { GrowAssistantJson.instance.decodeFromString<IdentifyResponseDto>(item.resultJson) }.getOrNull()
+                                    val paths = runCatching { GrowAssistantJson.instance.decodeFromString<List<String>>(item.imagePathsJson) }.getOrDefault(emptyList())
+                                    result?.let { PlantIdentificationReport(it, paths, createdAt = item.createdAt) }
+                                })
+                            }) { Text("Print selected PDF") }
+                            TextButton(onClick = {
+                                val chosen = historyItems.filter { it.id in selectedHistoryIds }
                                 scope.launch {
                                     chosen.forEach { removeIdentificationImages(it) }
                                     historyDao.deleteMany(chosen.map { it.id })
@@ -547,6 +713,7 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("View result") }
+                                        TextButton(onClick = { openedHistory = item; showHistoryDialog = false }) { Text("Print PDF") }
                                         TextButton(onClick = {
                                             scope.launch {
                                                 removeIdentificationImages(item)
@@ -589,7 +756,12 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { openedHistory = null }) { Text("Close") } }
+            confirmButton = { TextButton(onClick = { openedHistory = null }) { Text("Close") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    savedResult?.let { printPlantReports(context, listOf(PlantIdentificationReport(it, savedPaths, createdAt = item.createdAt))) }
+                }, enabled = savedResult != null) { Text("Print PDF") }
+            }
         )
     }
 
