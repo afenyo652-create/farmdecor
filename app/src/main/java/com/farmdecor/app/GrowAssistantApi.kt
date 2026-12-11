@@ -94,7 +94,17 @@ data class GuideContentBlockDto(
     @SerialName("video_url") val videoUrl: String? = null,
     @SerialName("video_platform") val videoPlatform: String? = null,
     @SerialName("video_id") val videoId: String? = null,
-    @SerialName("video_embed_url") val videoEmbedUrl: String? = null
+    @SerialName("video_embed_url") val videoEmbedUrl: String? = null,
+    val caption: String? = null,
+    @SerialName("image_caption") val imageCaption: String? = null,
+    @SerialName("alt_text") val altText: String? = null,
+    val alignment: String? = null,
+    val url: String? = null,
+    @SerialName("link_text") val linkText: String? = null,
+    val quote: String? = null,
+    val attribution: String? = null,
+    val description: String? = null,
+    val html: String? = null
 )
 
 @Serializable
