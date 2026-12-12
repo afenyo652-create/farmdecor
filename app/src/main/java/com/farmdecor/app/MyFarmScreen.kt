@@ -37,7 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FarmType.entries.filter { it != FarmType.UNSPECIFIED }.forEach { option ->
                 FilterChip(selected = profile?.farmType == option.name, onClick = {
-                    vm.saveProfile((profile ?: FarmProfile()).copy(farmType = option.name))
+                    vm.saveFarmType(option)
                 }, label = { Text(option.label) })
             }
         }
