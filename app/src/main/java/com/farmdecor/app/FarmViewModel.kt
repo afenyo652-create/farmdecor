@@ -312,7 +312,7 @@ class FarmRepository(private val db: FarmDb) {
     /** Restores a backup made by Export. Returns (added, skipped). Skips invalid rows and records already present. */
     /** Read every table in one SQLite snapshot so concurrent edits cannot produce a mixed-time backup. */
     suspend fun fullBackup(): String = db.withTransaction {
-        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce())
+        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce(), dao.landPlotsOnce(), dao.landBoundaryPointsOnce(), dao.cropProductionCyclesOnce())
     }
 
     suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
@@ -398,6 +398,48 @@ class FarmRepository(private val db: FarmDb) {
             } else ProductionUnit(activityId = activityId, name = name, unitType = type, varietySpeciesBreed = row.optString("varietySpeciesBreed"), size = size, sizeUnit = row.optString("sizeUnit"), locationNote = row.optString("locationNote"), notes = row.optString("notes")).let { it.copy(id = dao.insertProductionUnit(it)) }.also { existingUnits.add(it); added++ }
             unitMap[oldUnitId] = unit.id
         }
+        // Restore measured plots before crop cycles; preserve local plots and remap backup IDs.
+        val plotMap = mutableMapOf<Long, Long>()
+        val existingPlots = dao.landPlotsOnce().toMutableList()
+        val plotRows = root.optJSONArray("landPlots") ?: org.json.JSONArray()
+        for (i in 0 until plotRows.length()) {
+            val row = plotRows.getJSONObject(i); val oldId = row.optLong("id")
+            val name = row.optString("name").trim(); val area = row.optDouble("areaSquareMetres"); val perimeter = row.optDouble("perimeterMetres")
+            if (name.isBlank() || !area.isFinite() || area <= 0.0 || !perimeter.isFinite() || perimeter <= 0.0) { skipped++; continue }
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val found = existingPlots.firstOrNull { it.name.equals(name, true) && kotlin.math.abs(it.areaSquareMetres - area) < 0.01 }
+            val plot = found ?: LandPlot(name = name, description = row.optString("description"), plotType = row.optString("plotType", "Field"), shapeType = row.optString("shapeType", "RECTANGLE"), measurementMethod = row.optString("measurementMethod", "MANUAL"), areaSquareMetres = area, perimeterMetres = perimeter, lengthMetres = if (row.isNull("lengthMetres")) null else row.optDouble("lengthMetres"), widthMetres = if (row.isNull("widthMetres")) null else row.optDouble("widthMetres"), sideAMetres = if (row.isNull("sideAMetres")) null else row.optDouble("sideAMetres"), sideBMetres = if (row.isNull("sideBMetres")) null else row.optDouble("sideBMetres"), sideCMetres = if (row.isNull("sideCMetres")) null else row.optDouble("sideCMetres"), productionUnitId = unitId, createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis())).let { it.copy(id = dao.insertLandPlot(it)) }.also { existingPlots.add(it); added++ }
+            if (found != null) skipped++
+            plotMap[oldId] = plot.id
+        }
+        val existingBoundaryPoints = dao.landBoundaryPointsOnce().toMutableList()
+        val boundaryRows = root.optJSONArray("landBoundaryPoints") ?: org.json.JSONArray()
+        for (i in 0 until boundaryRows.length()) {
+            val row = boundaryRows.getJSONObject(i); val plotId = plotMap[row.optLong("plotId")] ?: continue
+            val seq = row.optInt("sequenceNumber"); val lat = row.optDouble("latitude"); val lon = row.optDouble("longitude")
+            if (seq < 0 || !lat.isFinite() || lat !in -90.0..90.0 || !lon.isFinite() || lon !in -180.0..180.0) { skipped++; continue }
+            if (existingBoundaryPoints.none { it.plotId == plotId && it.sequenceNumber == seq }) {
+                val point = LandBoundaryPoint(plotId = plotId, sequenceNumber = seq, latitude = lat, longitude = lon, accuracyMetres = if (row.isNull("accuracyMetres")) null else row.optDouble("accuracyMetres"), recordedAt = row.optLong("recordedAt", System.currentTimeMillis()))
+                dao.insertLandBoundaryPoints(listOf(point)); existingBoundaryPoints.add(point); added++
+            } else skipped++
+        }
+        val existingCycles = dao.cropProductionCyclesOnce().toMutableList()
+        val cycleRows = root.optJSONArray("cropProductionCycles") ?: org.json.JSONArray()
+        for (i in 0 until cycleRows.length()) {
+            val row = cycleRows.getJSONObject(i); val plotId = plotMap[row.optLong("plotId")] ?: continue
+            val cropKey = row.optString("cropKey"); val crop = CropCatalogue.crops.firstOrNull { it.key == cropKey }
+            val plantedAt = row.optLong("plantedAt"); val area = row.optDouble("cultivatedAreaSqm"); val status = row.optString("status", "ACTIVE")
+            if (crop == null || plantedAt <= 0L || !area.isFinite() || area <= 0.0 || status !in listOf("PLANNED", "ACTIVE", "COMPLETED", "ABANDONED")) { skipped++; continue }
+            val plot = existingPlots.firstOrNull { it.id == plotId } ?: continue
+            if (area > plot.areaSquareMetres + 0.01) { skipped++; continue }
+            val plantedCycle = existingCycles.firstOrNull { it.plotId == plotId && it.cropKey == cropKey && it.plantedAt == plantedAt }
+            if (plantedCycle != null) { skipped++; continue }
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val target = if (row.isNull("targetYield")) null else row.optDouble("targetYield").takeIf { it.isFinite() && it > 0.0 }
+            val cycle = CropProductionCycle(plotId = plotId, productionUnitId = unitId, cropKey = crop.key, cropName = crop.name, varietyName = row.optString("varietyName"), plantedAt = plantedAt, plannedHarvestAt = if (row.isNull("plannedHarvestAt")) null else row.optLong("plannedHarvestAt"), actualHarvestAt = if (row.isNull("actualHarvestAt")) null else row.optLong("actualHarvestAt"), cultivatedAreaSqm = area, targetYield = target, targetYieldUnit = row.optString("targetYieldUnit", "kg"), seedSource = row.optString("seedSource"), status = status, notes = row.optString("notes"), createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis()))
+            dao.insertCropProductionCycle(cycle); existingCycles.add(cycle); added++
+        }
+
         val animalMap = mutableMapOf<Long, Long>()
         val existingAnimals = dao.animalsOnce().toMutableList()
         val animalRows = root.optJSONArray("animals") ?: org.json.JSONArray()
