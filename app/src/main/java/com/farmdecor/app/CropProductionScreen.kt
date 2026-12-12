@@ -21,6 +21,7 @@ data class CropCatalogueItem(val key: String, val name: String, val group: Strin
 object CropCatalogue {
     val crops = listOf(
         CropCatalogueItem("maize", "Maize", "Cereal"),
+        CropCatalogueItem("jute", "Jute", "Leafy vegetable"),
         CropCatalogueItem("rice", "Rice", "Cereal"),
         CropCatalogueItem("cassava", "Cassava", "Root and tuber"),
         CropCatalogueItem("yam", "Yam", "Root and tuber"),
@@ -100,6 +101,23 @@ fun CropProductionSection(vm: FarmViewModel) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
                             TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
+                        }
+                        if (cycle.cropKey == "jute" && cycleTasks.none { it.notes.contains("Calendar template: PROTA jute repeated leaf harvest") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.juteTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested jute calendar") }
+                            Text(
+                                "For this repeated-leaf-harvest calendar, use the cycle date as the field transplanting date. Nursery sowing and direct-sown one-time harvest need a different schedule.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         if (cycle.cropKey == "maize" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA maize calendar") }) {
                             OutlinedButton(
