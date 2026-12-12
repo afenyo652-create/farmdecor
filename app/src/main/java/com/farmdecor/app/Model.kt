@@ -292,6 +292,33 @@ data class GpsDraftBoundaryPoint(
     val recordedAt: Long
 )
 
+/** A crop season on a measured plot. The plot is permanent; cycles preserve crop rotations and repeat seasons. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("plotId"), Index("productionUnitId"), Index("status"), Index("plantedAt")]
+)
+data class CropProductionCycle(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val plotId: Long,
+    val productionUnitId: Long? = null,
+    val cropKey: String,
+    val cropName: String,
+    val varietyName: String = "",
+    val plantedAt: Long,
+    val plannedHarvestAt: Long? = null,
+    val actualHarvestAt: Long? = null,
+    val cultivatedAreaSqm: Double,
+    val targetYield: Double? = null,
+    val targetYieldUnit: String = "kg",
+    val seedSource: String = "",
+    val status: String = "ACTIVE",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
 @Dao interface FarmDao {
     @Query("SELECT * FROM GpsMeasurementDraft WHERE id = 1 LIMIT 1") suspend fun gpsDraftOnce(): GpsMeasurementDraft?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveGpsDraft(draft: GpsMeasurementDraft)
@@ -301,6 +328,11 @@ data class GpsDraftBoundaryPoint(
     @Query("DELETE FROM GpsMeasurementDraft WHERE id = 1") suspend fun deleteGpsDraft()
     @Query("SELECT * FROM LandPlot ORDER BY updatedAt DESC, id DESC") fun landPlots(): Flow<List<LandPlot>>
     @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?
+    @Query("SELECT * FROM CropProductionCycle ORDER BY plantedAt DESC, id DESC") fun cropProductionCycles(): Flow<List<CropProductionCycle>>
+    @Query("SELECT * FROM CropProductionCycle WHERE id = :cycleId LIMIT 1") suspend fun cropProductionCycleOnce(cycleId: Long): CropProductionCycle?
+    @Insert suspend fun insertCropProductionCycle(cycle: CropProductionCycle): Long
+    @Update suspend fun updateCropProductionCycle(cycle: CropProductionCycle)
+    @Delete suspend fun deleteCropProductionCycle(cycle: CropProductionCycle)
     @Insert suspend fun insertLandPlot(plot: LandPlot): Long
     @Update suspend fun updateLandPlot(plot: LandPlot)
     @Delete suspend fun deleteLandPlot(plot: LandPlot)
@@ -387,13 +419,13 @@ data class GpsDraftBoundaryPoint(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class], version = 15, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class], version = 16, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build().also { inst = it } }
     }
 }
 
@@ -541,5 +573,16 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
         db.execSQL("CREATE TABLE IF NOT EXISTS GpsDraftBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, draftId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(draftId) REFERENCES GpsMeasurementDraft(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_GpsDraftBoundaryPoint_draftId ON GpsDraftBoundaryPoint(draftId)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_GpsDraftBoundaryPoint_draftId_sequenceNumber ON GpsDraftBoundaryPoint(draftId, sequenceNumber)")
+    }
+}
+
+/** v15 -> v16 adds crop production cycles without changing existing plots or farm records. */
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS CropProductionCycle (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, plotId INTEGER NOT NULL, productionUnitId INTEGER, cropKey TEXT NOT NULL, cropName TEXT NOT NULL, varietyName TEXT NOT NULL, plantedAt INTEGER NOT NULL, plannedHarvestAt INTEGER, actualHarvestAt INTEGER, cultivatedAreaSqm REAL NOT NULL, targetYield REAL, targetYieldUnit TEXT NOT NULL, seedSource TEXT NOT NULL, status TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(plotId) REFERENCES LandPlot(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_plotId ON CropProductionCycle(plotId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_productionUnitId ON CropProductionCycle(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_status ON CropProductionCycle(status)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_plantedAt ON CropProductionCycle(plantedAt)")
     }
 }
