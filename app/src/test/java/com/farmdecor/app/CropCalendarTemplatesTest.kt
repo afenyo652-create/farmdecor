@@ -384,7 +384,7 @@ class CropCalendarTemplatesTest {
         try {
             CropCalendarTemplates.cowpeaTasks(cycle, "Plot")
             fail("The cowpea calendar must not be applied to another crop.")
-        } catch (expected: IllegalArgumentException) { assertTrue(expected.message.orEmpty().contains("cowpea only")) }
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message.orEmpty().contains("beans (cowpea) only")) }
     }
 
     @Test fun beansCatalogueEntryRepresentsBlackEyedPeasCowpea() {
