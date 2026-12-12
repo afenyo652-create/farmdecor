@@ -78,7 +78,6 @@ private fun FarmProfileEditor(vm: FarmViewModel) {
 private fun ProductionUnitsEditor(vm: FarmViewModel) {
     val acts by vm.activities.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
-    val cropCycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
     var editingUnit by remember { mutableStateOf<ProductionUnit?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,6 +130,7 @@ private fun ProductionUnitsEditor(vm: FarmViewModel) {
 @Composable
 private fun TasksEditor(vm: FarmViewModel) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val cropCycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     val acts by vm.activities.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
