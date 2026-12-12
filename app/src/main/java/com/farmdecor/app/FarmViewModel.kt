@@ -362,7 +362,7 @@ class FarmRepository(private val db: FarmDb) {
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
             "inventoryMovements", "productionLogs", "animals", "animalEvents", "parties", "financeEntries",
-            "budgets", "marketPrices") + if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList() + if (backupVersion >= 4) listOf("cropHealthAssessmentLinks") else emptyList()
+            "budgets", "marketPrices") + (if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList()) + (if (backupVersion >= 4) listOf("cropHealthAssessmentLinks") else emptyList())
         require(requiredCollections.all { root.optJSONArray(it) != null }) {
             "This backup is incomplete or damaged. No data was changed."
         }
