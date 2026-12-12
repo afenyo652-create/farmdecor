@@ -171,6 +171,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                             )
                         }
 
+
+                        if (cycle.cropKey == "banana" && cycleTasks.none { it.notes.contains("Calendar template: Ghana banana field calendar") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.bananaTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested banana calendar") }
+                            Text(
+                                "Use the date clean suckers or plantlets were planted. Ghana guidance gives a broad 6–18 month maturity range; harvest reminders are inspections, not fixed dates.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "plantain" && cycleTasks.none { it.notes.contains("Calendar template: Ghana plantain field calendar") }) {
                             OutlinedButton(
                                 onClick = {
