@@ -128,4 +128,89 @@ class CropProductionLifecycleTest {
             db.close()
         }
     }
+
+    @Test
+    fun cropRecordsAndTheirLinksSurviveDatabaseCloseAndReopen() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val databaseName = "crop-production-offline-persistence-test.db"
+        context.deleteDatabase(databaseName)
+        try {
+            val firstDb = Room.databaseBuilder(context, FarmDb::class.java, databaseName)
+                .allowMainThreadQueries()
+                .build()
+            val plotId: Long
+            val cycleId: Long
+            try {
+                val dao = firstDb.dao()
+                plotId = dao.insertLandPlot(
+                    LandPlot(
+                        name = "Home garden",
+                        shapeType = "RECTANGLE",
+                        areaSquareMetres = 80.0,
+                        perimeterMetres = 36.0
+                    )
+                )
+                cycleId = dao.insertCropProductionCycle(
+                    CropProductionCycle(
+                        plotId = plotId,
+                        cropKey = "beans",
+                        cropName = "Beans",
+                        plantedAt = 10_000L,
+                        cultivatedAreaSqm = 24.0,
+                        productionPurpose = CropProductionPurpose.HOUSEHOLD.name
+                    )
+                )
+                dao.insertCropHarvestRecord(
+                    CropHarvestRecord(
+                        cropProductionCycleId = cycleId,
+                        harvestedAt = 20_000L,
+                        quantity = 3.5,
+                        unit = "kg"
+                    )
+                )
+                dao.insertTask(
+                    FarmTask(
+                        title = "Check bean plants",
+                        category = "Crop production",
+                        dueDate = 15_000L,
+                        cropProductionCycleId = cycleId,
+                        notes = "Saved for offline use"
+                    )
+                )
+                dao.saveCropHealthAssessmentLink(
+                    CropHealthAssessmentLink(
+                        assessmentId = "offline-beans-check",
+                        cropProductionCycleId = cycleId,
+                        linkedAt = 12_000L
+                    )
+                )
+            } finally {
+                firstDb.close()
+            }
+
+            val reopenedDb = Room.databaseBuilder(context, FarmDb::class.java, databaseName)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val dao = reopenedDb.dao()
+                val restoredCycle = dao.cropProductionCycleOnce(cycleId)
+                assertNotNull(restoredCycle)
+                assertEquals(plotId, restoredCycle?.plotId)
+                assertEquals(CropProductionPurpose.HOUSEHOLD.name, restoredCycle?.productionPurpose)
+                assertEquals(1, dao.cropHarvestRecordsOnce(cycleId).size)
+                assertEquals(3.5, dao.cropHarvestRecordsOnce(cycleId).single().quantity, 0.001)
+                val task = dao.tasksOnce().single { it.title == "Check bean plants" }
+                assertEquals(cycleId, task.cropProductionCycleId)
+                assertEquals("Saved for offline use", task.notes)
+                val healthLink = dao.cropHealthAssessmentLinkOnce("offline-beans-check")
+                assertNotNull(healthLink)
+                assertEquals(cycleId, healthLink?.cropProductionCycleId)
+            } finally {
+                reopenedDb.close()
+            }
+        } finally {
+            context.deleteDatabase(databaseName)
+        }
+    }
+
 }
