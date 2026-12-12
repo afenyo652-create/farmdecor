@@ -78,6 +78,7 @@ private fun FarmProfileEditor(vm: FarmViewModel) {
 private fun ProductionUnitsEditor(vm: FarmViewModel) {
     val acts by vm.activities.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
+    val cropCycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }
     var editingUnit by remember { mutableStateOf<ProductionUnit?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,6 +152,11 @@ private fun TasksEditor(vm: FarmViewModel) {
                         Text("${task.category} · ${df.format(Date(task.dueDate))}${if (task.reminderEnabled) "" else " · reminder off"}", style = MaterialTheme.typography.bodySmall)
                         val linked = acts.find { it.id == task.activityId }?.name
                         if (linked != null) Text(linked, style = MaterialTheme.typography.bodySmall)
+                        task.cropProductionCycleId?.let { cycleId ->
+                            cropCycles.firstOrNull { it.id == cycleId }?.let { cycle ->
+                                Text("Crop cycle: ${cycle.cropName} · ${cycle.varietyName.ifBlank { "No variety" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         if (task.repeatRule != "NONE") Text("Repeats ${task.repeatRule.lowercase()}", style = MaterialTheme.typography.bodySmall)
                         if (task.notes.isNotBlank()) Text(task.notes, style = MaterialTheme.typography.bodySmall)
                     }
@@ -193,7 +199,7 @@ private fun TasksEditor(vm: FarmViewModel) {
             } }, confirmButton = { TextButton(enabled = title.isNotBlank() && !saving, onClick = {
                 saving = true
                 val millis = due
-                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = millis, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim(), reminderEnabled = reminderOn); if (existing == null) vm.addTask(task) else vm.updateTask(task); show = false; editingTask = null
+                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = millis, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim(), reminderEnabled = reminderOn, cropProductionCycleId = existing?.cropProductionCycleId); if (existing == null) vm.addTask(task) else vm.updateTask(task); show = false; editingTask = null
             }) { Text("Save task") } }, dismissButton = { TextButton(onClick = { show = false; editingTask = null }) { Text("Cancel") } })
     }
 }
