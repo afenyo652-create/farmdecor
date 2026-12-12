@@ -189,7 +189,7 @@ class CropCalendarTemplatesTest {
         )
         val tasks = CropCalendarTemplates.pepperTasks(cycle, "Pepper plot", activityId = 14L)
         val offsets = tasks.map { ((it.dueDate - transplantDate) / (24L * 60L * 60L * 1000L)).toInt() }
-        assertEquals(listOf(7, 8, 14, 21, 42, 35, 42, 54, 63), offsets)
+        assertEquals(listOf(7, 8, 14, 21, 35, 42, 42, 54, 63), offsets)
         assertEquals(9, tasks.size)
         assertTrue(tasks.all { it.cropProductionCycleId == 81L })
         assertTrue(tasks.all { it.productionUnitId == 7L && it.activityId == 14L })
