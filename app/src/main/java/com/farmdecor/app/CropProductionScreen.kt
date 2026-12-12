@@ -1,10 +1,15 @@
 package com.farmdecor.app
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlinx.serialization.decodeFromString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +69,10 @@ fun CropProductionSection(vm: FarmViewModel) {
     val cycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val healthLinks by vm.cropHealthAssessmentLinks.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val growHealthDao = remember(context) { GrowAssistantDb.get(context).diseaseHistory() }
+    val savedHealthChecks by growHealthDao.observeHistory(500).collectAsStateWithLifecycle(initialValue = emptyList())
+    var expandedHealthCycleId by remember { mutableStateOf<Long?>(null) }
     val units by vm.units.collectAsStateWithLifecycle()
     var editingCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var pendingDelete by remember { mutableStateOf<CropProductionCycle?>(null) }
@@ -98,8 +107,83 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text("${plotNames[cycle.plotId] ?: "Plot unavailable"} · ${"%.2f".format(Locale.US, cycle.cultivatedAreaSqm)} m²", style = MaterialTheme.typography.bodySmall)
                         Text("Planted ${cropDateLabel(cycle.plantedAt)} · Planned harvest ${cropDateLabel(cycle.plannedHarvestAt)}", style = MaterialTheme.typography.bodySmall)
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                        val linkedHealthChecks = healthLinks.count { it.cropProductionCycleId == cycle.id }
-                        Text(if (linkedHealthChecks == 0) "Plant health checks: none linked yet" else "Plant health checks: $linkedHealthChecks linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        val cycleHealthLinks = healthLinks.filter { it.cropProductionCycleId == cycle.id }
+                        val cycleHealthIds = cycleHealthLinks.mapTo(mutableSetOf()) { it.assessmentId }
+                        val cycleHealthChecks = savedHealthChecks
+                            .filter { it.id in cycleHealthIds }
+                            .sortedBy { it.createdAt }
+                        Text(
+                            if (cycleHealthLinks.isEmpty()) "Plant health checks: none linked yet"
+                            else "Plant health checks: ${cycleHealthLinks.size} linked",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        if (cycleHealthLinks.isNotEmpty()) {
+                            TextButton(
+                                onClick = { expandedHealthCycleId = if (expandedHealthCycleId == cycle.id) null else cycle.id },
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                            ) {
+                                Text(if (expandedHealthCycleId == cycle.id) "Hide health history" else "View chronological health history")
+                            }
+                            if (expandedHealthCycleId == cycle.id) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(start = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    if (cycleHealthChecks.isEmpty()) {
+                                        Text(
+                                            "The linked health-check records are not available in this device's Grow Assistant history.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.secondary
+                                        )
+                                    } else {
+                                        Text("Oldest to newest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                                        cycleHealthChecks.forEach { check ->
+                                            val savedPaths = runCatching {
+                                                GrowAssistantJson.instance.decodeFromString<List<String>>(check.imagePathsJson)
+                                            }.getOrDefault(emptyList())
+                                            val result = runCatching {
+                                                GrowAssistantJson.instance.decodeFromString<DiseaseIdentificationDto>(check.resultJson)
+                                            }.getOrNull()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                            ) {
+                                                AsyncImage(
+                                                    model = savedPaths.firstOrNull()?.let { java.io.File(it) },
+                                                    contentDescription = "Plant health check photograph",
+                                                    modifier = Modifier.size(52.dp),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        result?.results?.firstOrNull()?.name
+                                                            ?: if (result?.assessmentStatus == "inconclusive") "Inconclusive assessment" else "Health assessment",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Medium
+                                                    )
+                                                    Text(cropDateLabel(check.createdAt), style = MaterialTheme.typography.bodySmall)
+                                                    Text(
+                                                        result?.cropName?.takeIf { it.isNotBlank() } ?: cycle.cropName,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.secondary
+                                                    )
+                                                    if (result != null && result.results.size > 1) {
+                                                        Text(
+                                                            "Other possible conditions: " + result.results.drop(1).take(2).joinToString { it.name },
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.secondary
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            HorizontalDivider()
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
