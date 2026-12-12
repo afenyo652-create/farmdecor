@@ -70,6 +70,7 @@ class FullBackupCropRestoreTest {
                         plotId = 1L,
                         cropKey = "rice",
                         cropName = "Rice",
+                        productionPurpose = CropProductionPurpose.BOTH.name,
                         plantedAt = 3000L,
                         cultivatedAreaSqm = 200.0
                     )
@@ -103,6 +104,7 @@ class FullBackupCropRestoreTest {
             assertNotEquals(1L, restoredPlot.id)
             assertNotEquals(1L, restoredCycle.id)
             assertEquals(restoredPlot.id, restoredCycle.plotId)
+            assertEquals(CropProductionPurpose.BOTH.name, restoredCycle.productionPurpose)
 
             val restoredLink = dao.cropHealthAssessmentLinksOnce().single()
             assertEquals("restored-health-check", restoredLink.assessmentId)
