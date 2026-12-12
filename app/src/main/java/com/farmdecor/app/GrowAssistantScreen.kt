@@ -279,6 +279,8 @@ private val OFFLINE_GUIDES = listOf(
 fun GrowAssistantScreen(vm: FarmViewModel) {
     val context = LocalContext.current
     val activities by vm.activities.collectAsState()
+    val cropCycles by vm.cropProductionCycles.collectAsState()
+    val cropHealthLinks by vm.cropHealthAssessmentLinks.collectAsState()
     val cropGardenActivities = activities.filter { it.type == ActivityType.CROPS || it.type == ActivityType.GARDEN }
     val scope = rememberCoroutineScope()
     var cameraVisible by remember { mutableStateOf(false) }
@@ -292,6 +294,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var healthResult by remember { mutableStateOf<DiseaseIdentificationDto?>(null) }
     var healthError by remember { mutableStateOf<String?>(null) }
     var healthCropName by remember { mutableStateOf("") }
+    var selectedHealthAssessmentId by remember { mutableStateOf<String?>(null) }
+    var selectedHealthCycleId by remember { mutableStateOf<Long?>(null) }
+    var healthLinkError by remember { mutableStateOf<String?>(null) }
     var showAllHealthHistory by remember { mutableStateOf(false) }
     var showAddToFarm by remember { mutableStateOf(false) }
     var selectedActivityId by remember { mutableStateOf<Long?>(null) }
@@ -723,16 +728,58 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                 Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                     Text(savedResult?.results?.firstOrNull()?.name ?: "Inconclusive assessment", style = MaterialTheme.typography.titleSmall)
                                     Text(java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(item.createdAt)), style = MaterialTheme.typography.bodySmall)
+                                    val linkedCycleId = cropHealthLinks.firstOrNull { it.assessmentId == item.id }?.cropProductionCycleId
+                                    val linkedCycle = cropCycles.firstOrNull { it.id == linkedCycleId }
+                                    Text(linkedCycle?.let { "Crop cycle: ${it.cropName} · ${it.varietyName}".trimEnd(' ', '·') } ?: if (linkedCycleId != null) "Linked crop cycle unavailable" else "Not linked to a crop cycle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                    TextButton(onClick = { selectedHealthAssessmentId = item.id; selectedHealthCycleId = linkedCycleId; healthLinkError = null }) { Text(if (linkedCycleId == null) "Link to crop cycle" else "Change crop cycle") }
                                 }
                                 TextButton(onClick = {
                                     scope.launch {
                                         savedPaths.forEach { path -> runCatching { File(path).delete() } }
                                         savedPaths.firstOrNull()?.let { runCatching { File(it).parentFile?.deleteRecursively() } }
                                         diseaseHistoryDao.delete(item.id)
+                                        vm.unlinkHealthAssessment(item.id)
                                     }
                                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                             }
                         }
+                    }
+                    selectedHealthAssessmentId?.let { assessmentId ->
+                        AlertDialog(
+                            onDismissRequest = { selectedHealthAssessmentId = null; healthLinkError = null },
+                            title = { Text("Link health check to crop cycle") },
+                            text = {
+                                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Choose the crop cycle this assessment belongs to. The saved health check and photographs remain in Grow Assistant history.")
+                                    if (cropCycles.isEmpty()) Text("Create a crop cycle in My Farm first.")
+                                    cropCycles.forEach { cycle ->
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { selectedHealthCycleId = cycle.id }) {
+                                            RadioButton(selected = selectedHealthCycleId == cycle.id, onClick = { selectedHealthCycleId = cycle.id })
+                                            Column {
+                                                Text(cycle.cropName + if (cycle.varietyName.isBlank()) "" else " · ${cycle.varietyName}")
+                                                Text("Planted ${java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(cycle.plantedAt))}", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                    healthLinkError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(enabled = selectedHealthCycleId != null, onClick = {
+                                    selectedHealthCycleId?.let { cycleId ->
+                                        vm.linkHealthAssessmentToCycle(assessmentId, cycleId, onDone = { selectedHealthAssessmentId = null; healthLinkError = null }, onError = { healthLinkError = it })
+                                    }
+                                }) { Text("Save link") }
+                            },
+                            dismissButton = {
+                                Row {
+                                    if (cropHealthLinks.any { it.assessmentId == assessmentId && it.cropProductionCycleId != null }) {
+                                        TextButton(onClick = { vm.unlinkHealthAssessment(assessmentId, onDone = { selectedHealthAssessmentId = null; healthLinkError = null }, onError = { healthLinkError = it }) }) { Text("Unlink") }
+                                    }
+                                    TextButton(onClick = { selectedHealthAssessmentId = null; healthLinkError = null }) { Text("Cancel") }
+                                }
+                            }
+                        )
                     }
                 }
             }
