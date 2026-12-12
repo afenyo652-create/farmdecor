@@ -38,7 +38,8 @@ object CropCatalogue {
         CropCatalogueItem("garden_egg", "Garden egg", "Vegetable"),
         CropCatalogueItem("cocoyam", "Cocoyam", "Root and tuber"),
         CropCatalogueItem("onion", "Onion", "Vegetable"),
-        CropCatalogueItem("groundnut", "Groundnut", "Legume")
+        CropCatalogueItem("groundnut", "Groundnut", "Legume"),
+        CropCatalogueItem("beans", "Beans", "Legume")
     )
 }
 
@@ -463,6 +464,13 @@ fun CropProductionSection(vm: FarmViewModel) {
                             }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested garden egg calendar") }
                             Text("Use the cycle date as the field transplanting date, not nursery sowing. Ghana sources give a first-harvest window of roughly 60–90 days after transplanting.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (cycle.cropKey == "beans" && cycleTasks.none { it.notes.contains("Calendar template: Ghana cowpea") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.cowpeaTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested beans calendar") }
+                            Text("Beans here means cowpea (black-eyed peas). Variety and local rainfall affect timing; the calendar prompts field checks and maturity inspection rather than prescribing one fixed harvest date.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (cycle.cropKey == "groundnut" && cycleTasks.none { it.notes.contains("Calendar template: Ghana groundnut field management and maturity checks") }) {
                             OutlinedButton(onClick = {
                                 val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
@@ -705,6 +713,8 @@ fun CropProductionSection(vm: FarmViewModel) {
         }
         var cropMenu by remember { mutableStateOf(false) }
         var plotMenu by remember { mutableStateOf(false) }
+        var purposeMenu by remember { mutableStateOf(false) }
+        var productionPurpose by remember(editingCycle?.id) { mutableStateOf(CropProductionPurpose.valueOf(editingCycle?.productionPurpose?.takeIf { value -> CropProductionPurpose.entries.any { it.name == value } } ?: "UNSPECIFIED")) }
         var variety by remember(editingCycle?.id) { mutableStateOf(editingCycle?.varietyName.orEmpty()) }
         var area by remember(editingCycle?.id, selectedPlot?.id) {
             mutableStateOf(editingCycle?.cultivatedAreaSqm?.let { "%.2f".format(Locale.US, it) }
@@ -748,6 +758,16 @@ fun CropProductionSection(vm: FarmViewModel) {
                         DropdownMenu(expanded = cropMenu, onDismissRequest = { cropMenu = false }) {
                             CropCatalogue.crops.forEach { crop ->
                                 DropdownMenuItem(text = { Text(crop.name) }, onClick = { selectedCrop = crop; cropMenu = false })
+                            }
+                        }
+                    }
+                    Box {
+                        OutlinedButton(onClick = { purposeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Production purpose: ${productionPurpose.label}")
+                        }
+                        DropdownMenu(expanded = purposeMenu, onDismissRequest = { purposeMenu = false }) {
+                            CropProductionPurpose.entries.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.label) }, onClick = { productionPurpose = option; purposeMenu = false })
                             }
                         }
                     }
@@ -800,6 +820,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 cultivatedAreaSqm = cultivatedArea,
                                 targetYield = targetYieldText.toDoubleOrNull(),
                                 targetYieldUnit = targetYieldUnit.trim(),
+                                productionPurpose = productionPurpose.name,
                                 seedSource = seedSource.trim(),
                                 notes = notes.trim()
                             ),
