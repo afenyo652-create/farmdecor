@@ -589,13 +589,12 @@ object CropCalendarTemplates {
             task("Inspect okra flowering and plant health", 42, "Check crop development from about six weeks after sowing.",
                 "Inspect flowering, leaf condition and pest damage. Record symptoms and use Grow Assistant for a plant-health assessment where needed."),
             task("Check first okra pod harvest readiness", 56, "Food Plant Solutions reports first harvest commonly around 8–10 weeks after sowing; actual timing varies.",
-                "Inspect pods and harvest when young and tender. Do not rely on the reminder date alone; check pod size and tenderness."),
-            *listOf(63, 70, 77, 84, 91, 98).mapIndexed { index, day ->
-                task("Okra pod harvest check ${index + 2}", day,
-                    "Continue regular picking; the Ghana guide reports pod harvests can continue for 1–2 months.",
-                    "Pick suitable young pods regularly. Leaving mature pods on the plant can reduce the development of new pods. Record actual harvest dates and quantities.")
-            }
-        )
+                "Inspect pods and harvest when young and tender. Do not rely on the reminder date alone; check pod size and tenderness.")
+        ) + listOf(63, 70, 77, 84, 91, 98).mapIndexed { index, day ->
+            task("Okra pod harvest check ${index + 2}", day,
+                "Continue regular picking; the Ghana guide reports pod harvests can continue for 1–2 months.",
+                "Pick suitable young pods regularly. Leaving mature pods on the plant can reduce the development of new pods. Record actual harvest dates and quantities.")
+        }
     }
 
     const val GARDEN_EGG_GHANA_SOURCE = "https://stma.gov.gh/EU/documents/NEW-MANUAL.pdf"
