@@ -582,10 +582,14 @@ class FarmRepository(private val db: FarmDb) {
         for (i in 0 until taskRows.length()) {
             val row = taskRows.getJSONObject(i); val title = row.optString("title").trim(); val due = row.optLong("dueDate"); val repeat = row.optString("repeatRule", "NONE")
             if (title.isBlank() || due <= 0L || repeat !in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY")) { skipped++; continue }
-            val found = existingTasks.firstOrNull { it.title == title && it.dueDate == due }
             val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
             val cycleId = if (row.isNull("cropProductionCycleId")) null else cropCycleMap[row.optLong("cropProductionCycleId")]
+            // A crop-linked task and an otherwise identical general task are distinct
+            // records. Include the remapped crop-cycle relationship in merge deduplication.
+            val found = existingTasks.firstOrNull {
+                it.title == title && it.dueDate == due && it.cropProductionCycleId == cycleId
+            }
             val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"), reminderEnabled = row.optBoolean("reminderEnabled", true), cropProductionCycleId = cycleId)
             // An imported duplicate must never roll back a locally completed/edited task.
             if (found != null) skipped++ else { dao.insertTask(task); existingTasks.add(task); added++ }
