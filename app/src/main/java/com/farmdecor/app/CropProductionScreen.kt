@@ -455,6 +455,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                             Text("Use the date corms, cormels or corm sections were planted. Ghana guidance gives about 9–12 months, while some CSIR-released varieties are listed at 12–15 months; use the reminders to inspect maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
+                        CropGrowingGuides(cycle.cropName)
+
                         if (cycleTasks.isNotEmpty()) {
                             Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             cycleTasks.forEach { task ->
