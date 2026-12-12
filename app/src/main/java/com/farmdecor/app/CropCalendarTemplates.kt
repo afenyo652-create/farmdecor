@@ -446,6 +446,67 @@ object CropCalendarTemplates {
         )
     }
 
+
+    const val BANANA_GHANA_SOURCE = "https://www.accessagriculture.org/sites/default/files/2026-01/Potentially%20Important%20Food%20Plants%20of%20Ghana_English.pdf"
+    const val BANANA_MANAGEMENT_SOURCE = "https://www.fao.org/fileadmin/templates/banana/documents/Docs_Resources_2015/TR4/Africa_Manual_M09-19-low-res.pdf"
+    private const val BANANA_SOURCE_LABEL = "Sources: Food Plant Solutions, Potentially Important Food Plants of Ghana (2025); FiBL African Organic Agriculture Training Manual, Banana module."
+
+    /**
+     * Banana field calendar anchored to the date clean suckers or tissue-culture plantlets
+     * are planted in the field. Ghana guidance gives a wide 6–18 month maturity range;
+     * the later tasks are crop-stage inspections, not guaranteed harvest dates.
+     */
+    fun bananaTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "banana") { "This calendar is currently available for banana only." }
+        require(cycle.plantedAt > 0L) { "Set the date banana suckers or plantlets were planted in the field before creating the crop calendar." }
+
+        fun dueAt(days: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = cycle.plantedAt
+            add(Calendar.DAY_OF_YEAR, days)
+        }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Banana · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$BANANA_SOURCE_LABEL\\n$BANANA_GHANA_SOURCE\\n$BANANA_MANAGEMENT_SOURCE\\nCalendar template: Ghana banana field calendar".take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check banana establishment", 7,
+                "About one week after field planting.",
+                "Check that clean suckers or plantlets are upright and establishing. Inspect soil moisture, drainage and missing plants. Banana should be planted into a well-prepared, well-drained site; avoid moving planting material from diseased fields."),
+            task("First banana weed-control and moisture check", 30,
+                "During the first month; keep the young stand free from strong weed competition.",
+                "Remove competing weeds carefully because banana roots are shallow. Check soil moisture and maintain mulch or suitable ground cover, keeping mulch and debris away from the stool to avoid creating hiding places for banana weevils."),
+            task("Review banana sucker management", 60,
+                "Inspect sucker development during early establishment.",
+                "Select a manageable follower group appropriate to the variety and production system. FiBL guidance describes maintaining mother, daughter and granddaughter stages and removing excess young suckers; avoid damaging retained plants."),
+            task("Inspect banana leaf health and field sanitation", 90,
+                "Continue regular inspections during establishment.",
+                "Remove only naturally senescent or diseased leaves and sheaths; retain healthy green leaves needed for bunch development. Check for leaf spots, unusual yellowing, weevil damage and signs of toppling. Record symptoms and use Grow Assistant for assessment."),
+            task("Review banana weed control, mulch and soil moisture", 180,
+                "Around six months after planting; continue weed control through the first year.",
+                "Inspect weed pressure, soil moisture, mulch cover and drainage. Avoid deep hoeing or tillage that can damage the shallow, spreading banana roots. Keep mulch away from the stool."),
+            task("Check banana stool density and sucker selection", 270,
+                "Around nine months after planting; repeat as the stool develops.",
+                "Remove unwanted excess suckers while preserving the selected follower plants. Check that neighbouring mats are not becoming overcrowded and that old leaves and sheaths are managed hygienically."),
+            task("Inspect banana flowering and bunch development", 365,
+                "Ghana's food-plant guide gives 6–18 months to maturity depending on variety and altitude; inspect crop stage rather than assuming a one-year harvest.",
+                "Look for flowering and bunch formation. If a bunch has formed, inspect support needs and follow local extension guidance on male-bud removal where appropriate. Record the actual flowering date as a farm activity; harvest timing depends on variety and fruit development."),
+            task("Review banana harvest readiness", 450,
+                "Continue maturity inspections within the Ghana guide's broad 6–18 month range.",
+                "Inspect fruit size and shape. FiBL notes that fruit edges become less pronounced and fingers become more rounded as they approach maturity. Cooking bananas are generally harvested green; choose harvest stage for the variety and market. Do not harvest solely because this reminder is due."),
+            task("Review banana maturity and harvest readiness", 540,
+                "End of the broad 6–18 month maturity range; some cultivars and growing conditions may take longer.",
+                "If fruit remains angular or the bunch is still developing, continue monitoring rather than forcing harvest. When harvesting, prevent bunches from striking the ground and keep harvested bunches shaded with good ventilation. Record actual harvest date, bunch weight and quality.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
