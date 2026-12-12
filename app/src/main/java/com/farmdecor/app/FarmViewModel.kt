@@ -61,6 +61,30 @@ class FarmRepository(private val db: FarmDb) {
             dao.updateCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
         }
     }
+    val cropHarvestRecords = dao.cropHarvestRecordsAllOnce
+    suspend fun addCropHarvestRecord(record: CropHarvestRecord) = db.withTransaction {
+        val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
+            ?: throw IllegalArgumentException("This crop cycle no longer exists.")
+        require(record.harvestedAt >= cycle.plantedAt) { "Harvest date cannot be before the planting date." }
+        require(record.quantity.isFinite() && record.quantity > 0.0) { "Enter a harvest quantity greater than zero." }
+        require(record.lossQuantity.isFinite() && record.lossQuantity >= 0.0 && record.lossQuantity <= record.quantity) { "Loss quantity must be between zero and the harvested quantity." }
+        require(record.unit in listOf("kg", "g", "bag", "crate", "basket", "bunch", "pieces")) { "Choose a supported harvest unit." }
+        require(record.qualityGrade.length <= 80 && record.storageNotes.length <= 500 && record.notes.length <= 2000)
+        dao.insertCropHarvestRecord(record.copy(qualityGrade = record.qualityGrade.trim(), storageNotes = record.storageNotes.trim(), notes = record.notes.trim()))
+        if (cycle.actualHarvestAt == null || record.harvestedAt < cycle.actualHarvestAt) {
+            dao.updateCropProductionCycle(cycle.copy(actualHarvestAt = record.harvestedAt, updatedAt = System.currentTimeMillis()))
+        }
+    }
+    suspend fun deleteCropHarvestRecord(recordId: Long) = db.withTransaction {
+        val record = dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == recordId }
+            ?: throw IllegalArgumentException("This harvest record no longer exists.")
+        dao.deleteCropHarvestRecord(record)
+        val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
+        if (cycle != null) {
+            val remaining = dao.cropHarvestRecordsOnce(cycle.id)
+            dao.updateCropProductionCycle(cycle.copy(actualHarvestAt = remaining.minOfOrNull { it.harvestedAt }, updatedAt = System.currentTimeMillis()))
+        }
+    }
     suspend fun deleteCropProductionCycle(cycle: CropProductionCycle) = db.withTransaction {
         require(dao.cropProductionCycleOnce(cycle.id) != null) { "This crop cycle no longer exists." }
         dao.deleteCropProductionCycle(cycle)
@@ -656,6 +680,13 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val landPlots = repo.landPlots.state()
     val cropProductionCycles = repo.cropProductionCycles.state()
     val cropHealthAssessmentLinks = repo.cropHealthAssessmentLinks.state()
+    val cropHarvestRecords = repo.cropHarvestRecords.state()
+    fun addCropHarvestRecord(record: CropHarvestRecord, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.addCropHarvestRecord(record) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this harvest record.") }
+    }
+    fun deleteCropHarvestRecord(recordId: Long, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.deleteCropHarvestRecord(recordId) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not delete this harvest record.") }
+    }
     fun linkHealthAssessmentToCycle(assessmentId: String, cycleId: Long, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.linkHealthAssessmentToCycle(assessmentId, cycleId) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not link this health assessment.") }
     }
