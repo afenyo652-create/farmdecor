@@ -194,11 +194,13 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun addTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
+        if (task.cropProductionCycleId != null) require(dao.cropProductionCycleOnce(task.cropProductionCycleId) != null) { "The linked crop cycle no longer exists." }
         db.withTransaction { if (!isDuplicateTask(dao.tasksOnce(), task)) dao.insertTask(task) }
     }
     suspend fun updateTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
+        if (task.cropProductionCycleId != null) require(dao.cropProductionCycleOnce(task.cropProductionCycleId) != null) { "The linked crop cycle no longer exists." }
         db.withTransaction {
             require(!isDuplicateTask(dao.tasksOnce(), task)) { "An identical unfinished task already exists" }
             dao.updateTask(task)
