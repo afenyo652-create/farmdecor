@@ -396,7 +396,7 @@ class FarmRepository(private val db: FarmDb) {
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
         val backupVersion = root.optInt("schemaVersion", 1)
-        require(backupVersion in 1..5) { "Unsupported FarmDecor backup version" }
+        require(backupVersion in 1..6) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
@@ -407,7 +407,7 @@ class FarmRepository(private val db: FarmDb) {
         }
         // Import is an additive merge: never replace profile data already on this device.
         if (dao.farmProfileOnce() == null) {
-            root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"))) }
+            root.optJSONObject("profile")?.let { p -> dao.saveFarmProfile(FarmProfile(farmName = p.optString("farmName"), ownerName = p.optString("ownerName"), location = p.optString("location"), description = p.optString("description"), currencyCode = p.optString("currencyCode", "GHS"), farmType = p.optString("farmType", "UNSPECIFIED"))) }
         } else if (root.has("profile")) skipped++
         val partyMap = mutableMapOf<Long, Long>()
         val existingParties = dao.partiesOnce().toMutableList()
@@ -515,7 +515,7 @@ class FarmRepository(private val db: FarmDb) {
             if (plantedCycle != null) { cropCycleMap[row.optLong("id")] = plantedCycle.id; skipped++; continue }
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
             val target = if (row.isNull("targetYield")) null else row.optDouble("targetYield").takeIf { it.isFinite() && it > 0.0 }
-            val cycle = CropProductionCycle(plotId = plotId, productionUnitId = unitId, cropKey = crop.key, cropName = crop.name, varietyName = row.optString("varietyName"), plantedAt = plantedAt, plannedHarvestAt = if (row.isNull("plannedHarvestAt")) null else row.optLong("plannedHarvestAt"), actualHarvestAt = if (row.isNull("actualHarvestAt")) null else row.optLong("actualHarvestAt"), cultivatedAreaSqm = area, targetYield = target, targetYieldUnit = row.optString("targetYieldUnit", "kg"), seedSource = row.optString("seedSource"), status = status, notes = row.optString("notes"), createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis()))
+            val cycle = CropProductionCycle(plotId = plotId, productionUnitId = unitId, cropKey = crop.key, cropName = crop.name, varietyName = row.optString("varietyName"), plantedAt = plantedAt, plannedHarvestAt = if (row.isNull("plannedHarvestAt")) null else row.optLong("plannedHarvestAt"), actualHarvestAt = if (row.isNull("actualHarvestAt")) null else row.optLong("actualHarvestAt"), cultivatedAreaSqm = area, targetYield = target, targetYieldUnit = row.optString("targetYieldUnit", "kg"), seedSource = row.optString("seedSource"), status = status, productionPurpose = row.optString("productionPurpose", "UNSPECIFIED"), notes = row.optString("notes"), createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis()))
             val newCycleId = dao.insertCropProductionCycle(cycle)
             existingCycles.add(cycle.copy(id = newCycleId))
             cropCycleMap[row.optLong("id")] = newCycleId
