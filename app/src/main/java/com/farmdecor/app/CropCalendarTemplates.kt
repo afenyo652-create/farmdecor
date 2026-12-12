@@ -341,6 +341,50 @@ object CropCalendarTemplates {
         )
     }
 
+
+    const val CASSAVA_SOURCE = "https://www.accessagriculture.org/sites/default/files/2026-01/Potentially%20Important%20Food%20Plants%20of%20Ghana_English.pdf"
+    const val CASSAVA_VARIETY_SOURCE = "https://www.csir.org.gh/images/new/csir_media/forms/newsletter/crop%20varieties%20released%20and%20registered%20in%20ghana.pdf"
+    private const val CASSAVA_SOURCE_LABEL = "Sources: Potentially Important Food Plants of Ghana; CSIR Ghana released and registered crop varieties."
+
+    /** Cassava calendar anchored to planting stem cuttings. Harvest reminders are maturity inspections only. */
+    fun cassavaTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "cassava") { "This calendar is currently available for cassava only." }
+        require(cycle.plantedAt > 0L) { "Set the cassava stem-cutting planting date before creating the crop calendar." }
+
+        fun dueAt(days: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = cycle.plantedAt
+            add(Calendar.DAY_OF_YEAR, days)
+        }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Cassava · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$CASSAVA_SOURCE_LABEL\\n$CASSAVA_SOURCE\\n$CASSAVA_VARIETY_SOURCE\\nCalendar template: Ghana cassava field and maturity checks".take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check cassava cutting establishment", 7, "About one week after planting stem cuttings.",
+                "Check that cuttings remain in place and are sprouting. Inspect gaps, soil moisture and drainage. Replace failed cuttings where practical using healthy planting material."),
+            task("First cassava weed-control check", 21, "Begin early weed control during the first 2–3 weeks after planting.",
+                "Inspect the whole plot and control weeds before they compete strongly with young cassava. Avoid damaging emerging shoots and roots."),
+            task("Review cassava early weed control", 56, "The critical weed-control period is approximately 2–8 weeks after planting.",
+                "Check whether the crop canopy is establishing and whether weeds remain competitive. Continue controlling weeds as needed; do not assume the field is weed-free after this reminder."),
+            task("Inspect cassava stand and crop health", 90, "Around three months after planting; inspect growth rather than assume a fixed stage.",
+                "Check plant survival, canopy development, nutrient stress, waterlogging and symptoms of cassava pests or diseases. Record unusual symptoms and use Grow Assistant for assessment."),
+            task("Review cassava variety and possible harvest window", 180, "Six-month review only. Some early varieties may be approaching harvest, while many varieties require longer.",
+                "Check the recorded variety's official maturity information and the intended market or processing use. Inspect sample plants only where appropriate; do not harvest solely because this reminder is due."),
+            task("Inspect cassava root development and maturity", 270, "Nine-month review. Published Ghana guidance includes varieties harvested around 6–9 months, while others take 10–15 months or longer.",
+                "Check variety-specific maturity, root size, soil cracking around the base and stem maturity. Dig a sample plant carefully if needed and assess root quality. Leave immature crops growing."),
+            task("Review cassava harvest readiness", 365, "Twelve-month review, not a universal harvest deadline. Some CSIR varieties are listed at 12–15 months.",
+                "Confirm the variety's expected maturity and buyer or processing requirements. Harvest only when roots meet the intended use and quality. Cassava roots deteriorate quickly after lifting, so coordinate harvesting with transport, processing or sale and record actual quantity.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
