@@ -170,6 +170,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+
+                        if (cycle.cropKey == "plantain" && cycleTasks.none { it.notes.contains("Calendar template: Ghana plantain field calendar") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.plantainTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested plantain calendar") }
+                            Text(
+                                "Use the date healthy suckers were planted. Harvest reminders are variety-dependent maturity inspections across a broad 12–18 month window, not fixed harvest dates.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "onion" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA onion bulb production") }) {
                             OutlinedButton(
                                 onClick = {
