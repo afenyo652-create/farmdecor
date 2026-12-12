@@ -215,4 +215,47 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun onionCalendarUsesMoFATransplantMaturityAndCuringGuidance() {
+        val transplantDate = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 5, 12, 0, 0)
+        }.timeInMillis
+        val cycle = CropProductionCycle(
+            id = 91L,
+            plotId = 12L,
+            productionUnitId = 8L,
+            cropKey = "onion",
+            cropName = "Onion",
+            plantedAt = transplantDate,
+            cultivatedAreaSqm = 150.0
+        )
+        val tasks = CropCalendarTemplates.onionTasks(cycle, "Onion bed", activityId = 15L)
+        val offsets = tasks.map { ((it.dueDate - transplantDate) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 10, 21, 42, 63, 70, 80, 92, 105), offsets)
+        assertEquals(9, tasks.size)
+        assertTrue(tasks.all { it.cropProductionCycleId == 91L })
+        assertTrue(tasks.all { it.productionUnitId == 8L && it.activityId == 15L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.ONION_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Ghana MoFA onion bulb production") })
+        assertTrue(tasks[6].notes.contains("80–105 days"))
+        assertTrue(tasks.last().notes.contains("about one week"))
+    }
+
+    @Test fun onionTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(
+            plotId = 1L,
+            cropKey = "tomato",
+            cropName = "Tomato",
+            plantedAt = 1L,
+            cultivatedAreaSqm = 100.0
+        )
+        try {
+            CropCalendarTemplates.onionTasks(cycle, "Plot")
+            fail("An onion template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("onion only"))
+        }
+    }
+
 }
