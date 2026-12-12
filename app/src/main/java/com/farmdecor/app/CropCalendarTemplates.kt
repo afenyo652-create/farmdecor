@@ -690,8 +690,8 @@ object CropCalendarTemplates {
                 "Control weeds without exposing tubers. Maintain loose, well-drained soil and repair mound or ridge erosion where needed."),
             task("Review yam canopy and plant health", 90, "Inspect crop growth and leaf health during active vegetative growth.",
                 "Look for leaf spots, unusual yellowing, wilting and pest damage. Record symptoms and seek local extension advice."),
-            task("Check yam tuber development and soil cover", 150, "Inspect during the main tuber-development period; the first five months are important for rainfall and crop growth.",
-                "Check for exposed tubers or cracks that allow light to reach tubers. Carefully restore soil cover without injuring the plant."),
+            task("Begin yam maturity inspection in early-maturing areas", 150, "The Ghana food-plant guide reports maturity from about five months on the coast to 9–10 months at higher altitudes for greater yam.",
+                "Check variety identity and local growing conditions before deciding to harvest. Inspect tubers carefully where practical; do not assume every yam variety is ready at five months."),
             task("Review yam vine senescence and crop condition", 210, "Use crop stage and local variety knowledge; maturity varies by species, altitude and season.",
                 "Observe vine and leaf condition, but do not use yellowing alone as proof of maturity. Check for disease or stress before deciding whether to harvest."),
             task("Begin yam maturity inspection", 270, "The Ghana food-plant guide reports a broad maturity range of about 5–10 months for greater yam, depending on conditions.",
@@ -731,8 +731,10 @@ object CropCalendarTemplates {
                 "Inspect plant condition and cormel development. Harvest selectively only where practical; the guide notes that cormels can be removed while the main stem is covered again."),
             task("Review cocoyam cormel development", 300, "Continue checking around the nine-to-twelve-month period.",
                 "Assess cormel size and market or household requirements. Do not treat the reminder date as a fixed harvest instruction."),
-            task("Review cocoyam maturity and harvest readiness", 365, "The Ghana guide notes crops may be left for up to 12 months before harvest.",
-                "Confirm maturity from crop condition and local variety guidance. Harvest carefully to avoid damaging cormels; store in dry, cool, well-ventilated conditions.")
+            task("Review cocoyam maturity and harvest readiness", 365, "Food Plant Solutions describes about nine months to one year; some CSIR-released Ghana varieties are listed at 12–15 months.",
+                "Confirm maturity from crop condition and the specific variety. Harvest carefully to avoid damaging cormels; store in dry, cool, well-ventilated conditions."),
+            task("Reassess later-maturing cocoyam varieties", 450, "Some CSIR-released Ghana cocoyam varieties are listed at 12–15 months.",
+                "Use variety-specific guidance and inspect cormel development before harvesting. Do not treat this reminder as a fixed harvest date.")
         )
     }
 
