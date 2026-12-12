@@ -630,6 +630,33 @@ object CropCalendarTemplates {
         )
     }
 
+    const val COWPEA_GHANA_SOURCE = "https://api.hub.ifdc.org/server/api/core/bitstreams/d715fc18-2451-4587-802c-23cfe0d44eee/content"
+    const val COWPEA_SARI_SOURCE = "https://csirsavannah.wordpress.com/2012/12/04/production-guide-on-cowpea-vigna-unguiculata-l-walp/"
+    private const val COWPEA_SOURCE_LABEL = "Sources: IFDC/CORAF Ghana cowpea agro-input package (2021); CSIR-SARI cowpea production guide."
+
+    /** Cowpea (black-eyed peas) field calendar; variety-dependent checks reflect Ghana guidance. */
+    fun cowpeaTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "beans") { "This calendar is currently available for beans (cowpea) only." }
+        require(cycle.plantedAt > 0L) { "Set the cowpea sowing date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Beans (cowpea / black-eyed peas) · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$COWPEA_SOURCE_LABEL\\n$COWPEA_GHANA_SOURCE\\n$COWPEA_SARI_SOURCE\\nCalendar template: Ghana cowpea field establishment and maturity checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check cowpea emergence", 7, "About one week after sowing.", "Check emergence, gaps and seedling damage. Keep the field free of early weed competition."),
+            task("Thin cowpea plants", 14, "Around two weeks after planting.", "Ghana cowpea guidance describes sowing several seeds per stand and thinning to the recommended stand. Follow the spacing and stand recommendation for the variety and seed package being used."),
+            task("First cowpea weed-control check", 21, "Inspect early weed pressure during establishment.", "Remove weeds while small. Avoid damaging shallow roots or the crop stand."),
+            task("Inspect cowpea growth and flowering", 35, "Check crop development; flowering time varies with variety and day length.", "Inspect plant vigour, flowering and signs of aphids, thrips, pod borers or other pests. Photosensitive varieties may flower differently when planted outside their suitable season."),
+            task("Check cowpea pod development", 45, "Inspect pods and pest pressure as the crop develops.", "Check pod set and damage. Use locally approved integrated pest-management advice where intervention is needed."),
+            task("First cowpea grain maturity check", 60, "Early Ghana varieties may approach maturity from about 60–67 days.", "Check representative plants and pods. Do not harvest solely because this reminder is due; maturity depends on variety and field conditions."),
+            task("Recheck cowpea harvest readiness", 67, "The Ghana Apaagbala package lists about 64–67 days; CSIR-SARI trial varieties have also matured around 61–68 days.", "Check pod colour and dryness across the field. Harvest when the crop is mature and conditions are suitably dry; separate immature or wet pods for further drying."),
+            task("Review cowpea drying and safe storage", 75, "Use this later check for varieties or conditions that mature beyond the early window.", "Dry harvested pods and grain thoroughly on a clean surface. Store dry grain in clean, insect-resistant airtight or hermetic storage and inspect regularly for bruchids.")
+        )
+    }
+
     const val GROUNDNUT_4R_SOURCE = "https://www.apni.net/wp-content/uploads/2023/06/4R-Groundnut-Guide-N-Ghana.pdf"
     const val GROUNDNUT_CSIR_SOURCE = "https://sari.csir.org.gh/index.php/crop-varieties/"
     private const val GROUNDNUT_SOURCE_LABEL = "Sources: APNI/CSIR-SARI 4R Groundnut Cropping Guide for Northern Ghana (2023); CSIR-SARI crop variety information."
