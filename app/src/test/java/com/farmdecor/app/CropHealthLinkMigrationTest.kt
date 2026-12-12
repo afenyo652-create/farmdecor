@@ -14,14 +14,15 @@ class CropHealthLinkMigrationTest {
     @Test
     fun fullBackupV5PreservesHarvestRecordsAndAssessmentLinks() {
         val backup = createFullBackup(
-            profile = null,
+            profile = FarmProfile(farmName = "Home garden", farmType = FarmType.HOME_BASED.name),
             activities = emptyList(), batches = emptyList(), records = emptyList(),
             units = emptyList(), tasks = emptyList(), inventory = emptyList(), movements = emptyList(),
             cropHealthAssessmentLinks = listOf(CropHealthAssessmentLink("health-check-2", 44L, 5678L)),
             cropHarvestRecords = listOf(CropHarvestRecord(7L, 44L, 9876L, 25.5, "kg", 1.5, "Grade A", "Cool dry store", "First picking", 12345L))
         )
         val root = org.json.JSONObject(backup)
-        assertEquals(5, root.getInt("schemaVersion"))
+        assertEquals(6, root.getInt("schemaVersion"))
+        assertEquals(FarmType.HOME_BASED.name, root.getJSONObject("profile").getString("farmType"))
         val link = root.getJSONArray("cropHealthAssessmentLinks").getJSONObject(0)
         assertEquals("health-check-2", link.getString("assessmentId"))
         assertEquals(44L, link.getLong("cropProductionCycleId"))
@@ -73,6 +74,27 @@ class CropHealthLinkMigrationTest {
             helper.close()
         }
     }
+    @Test
+    fun migration19To20AddsFarmTypeAndCyclePurposeWithoutChangingExistingRows() {
+        val context = RuntimeEnvironment.getApplication()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(19) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            db.execSQL("CREATE TABLE FarmProfile (id INTEGER NOT NULL, farmName TEXT NOT NULL, ownerName TEXT NOT NULL, location TEXT NOT NULL, description TEXT NOT NULL, currencyCode TEXT NOT NULL, PRIMARY KEY(id))")
+            db.execSQL("INSERT INTO FarmProfile VALUES (1, 'Existing', '', '', '', 'GHS')")
+            db.execSQL("CREATE TABLE CropProductionCycle (id INTEGER PRIMARY KEY NOT NULL, plotId INTEGER NOT NULL, productionUnitId INTEGER, cropKey TEXT NOT NULL, cropName TEXT NOT NULL, varietyName TEXT NOT NULL, plantedAt INTEGER NOT NULL, plannedHarvestAt INTEGER, actualHarvestAt INTEGER, cultivatedAreaSqm REAL NOT NULL, targetYield REAL, targetYieldUnit TEXT NOT NULL, seedSource TEXT NOT NULL, status TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO CropProductionCycle(id, plotId, cropKey, cropName, varietyName, plantedAt, cultivatedAreaSqm, targetYieldUnit, seedSource, status, notes, createdAt, updatedAt) VALUES (3, 1, 'maize', 'Maize', '', 100, 25.0, 'kg', '', 'ACTIVE', '', 100, 100)")
+            MIGRATION_19_20.migrate(db)
+            db.query("SELECT farmType FROM FarmProfile WHERE id = 1").use { cursor -> assertTrue(cursor.moveToFirst()); assertEquals("UNSPECIFIED", cursor.getString(0)) }
+            db.query("SELECT productionPurpose FROM CropProductionCycle WHERE id = 3").use { cursor -> assertTrue(cursor.moveToFirst()); assertEquals("UNSPECIFIED", cursor.getString(0)) }
+        } finally { helper.close() }
+    }
+
     @Test
     fun migration18To19CreatesHarvestLedgerWithCycleCascade() {
         val context = RuntimeEnvironment.getApplication()
