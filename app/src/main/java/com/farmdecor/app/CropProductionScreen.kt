@@ -716,7 +716,7 @@ fun CropProductionSection(vm: FarmViewModel) {
         var cropMenu by remember { mutableStateOf(false) }
         var plotMenu by remember { mutableStateOf(false) }
         var purposeMenu by remember { mutableStateOf(false) }
-        var productionPurpose by remember(editingCycle?.id) { mutableStateOf(CropProductionPurpose.valueOf(editingCycle?.productionPurpose?.takeIf { value -> CropProductionPurpose.entries.any { it.name == value } } ?: "UNSPECIFIED")) }
+        var productionPurpose by remember(editingCycle?.id) { mutableStateOf(CropProductionPurpose.entries.firstOrNull { it.name == editingCycle?.productionPurpose } ?: CropProductionPurpose.UNSPECIFIED) }
         var variety by remember(editingCycle?.id) { mutableStateOf(editingCycle?.varietyName.orEmpty()) }
         var area by remember(editingCycle?.id, selectedPlot?.id) {
             mutableStateOf(editingCycle?.cultivatedAreaSqm?.let { "%.2f".format(Locale.US, it) }
