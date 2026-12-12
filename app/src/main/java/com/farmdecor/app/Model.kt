@@ -327,16 +327,19 @@ data class CropProductionCycle(
     @Insert suspend fun insertGpsDraftPoints(points: List<GpsDraftBoundaryPoint>)
     @Query("DELETE FROM GpsMeasurementDraft WHERE id = 1") suspend fun deleteGpsDraft()
     @Query("SELECT * FROM LandPlot ORDER BY updatedAt DESC, id DESC") fun landPlots(): Flow<List<LandPlot>>
-    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?\n    @Query("SELECT * FROM LandPlot") suspend fun landPlotsOnce(): List<LandPlot>
+    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?
+    @Query("SELECT * FROM LandPlot") suspend fun landPlotsOnce(): List<LandPlot>
     @Query("SELECT * FROM CropProductionCycle ORDER BY plantedAt DESC, id DESC") fun cropProductionCycles(): Flow<List<CropProductionCycle>>
-    @Query("SELECT * FROM CropProductionCycle WHERE id = :cycleId LIMIT 1") suspend fun cropProductionCycleOnce(cycleId: Long): CropProductionCycle?\n    @Query("SELECT * FROM CropProductionCycle") suspend fun cropProductionCyclesOnce(): List<CropProductionCycle>
+    @Query("SELECT * FROM CropProductionCycle WHERE id = :cycleId LIMIT 1") suspend fun cropProductionCycleOnce(cycleId: Long): CropProductionCycle?
+    @Query("SELECT * FROM CropProductionCycle") suspend fun cropProductionCyclesOnce(): List<CropProductionCycle>
     @Insert suspend fun insertCropProductionCycle(cycle: CropProductionCycle): Long
     @Update suspend fun updateCropProductionCycle(cycle: CropProductionCycle)
     @Delete suspend fun deleteCropProductionCycle(cycle: CropProductionCycle)
     @Insert suspend fun insertLandPlot(plot: LandPlot): Long
     @Update suspend fun updateLandPlot(plot: LandPlot)
     @Delete suspend fun deleteLandPlot(plot: LandPlot)
-    @Query("SELECT * FROM LandBoundaryPoint WHERE plotId = :plotId ORDER BY sequenceNumber") suspend fun landBoundaryPoints(plotId: Long): List<LandBoundaryPoint>\n    @Query("SELECT * FROM LandBoundaryPoint") suspend fun landBoundaryPointsOnce(): List<LandBoundaryPoint>
+    @Query("SELECT * FROM LandBoundaryPoint WHERE plotId = :plotId ORDER BY sequenceNumber") suspend fun landBoundaryPoints(plotId: Long): List<LandBoundaryPoint>
+    @Query("SELECT * FROM LandBoundaryPoint") suspend fun landBoundaryPointsOnce(): List<LandBoundaryPoint>
     @Insert suspend fun insertLandBoundaryPoints(points: List<LandBoundaryPoint>)
     @Query("DELETE FROM LandBoundaryPoint WHERE plotId = :plotId") suspend fun deleteLandBoundaryPoints(plotId: Long)
 
