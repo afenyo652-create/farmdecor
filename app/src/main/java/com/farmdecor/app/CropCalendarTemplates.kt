@@ -566,4 +566,174 @@ object CropCalendarTemplates {
             )
         )
     }
+
+    const val OKRA_GHANA_SOURCE = "https://www.accessagriculture.org/sites/default/files/2026-01/Potentially%20Important%20Food%20Plants%20of%20Ghana_English.pdf"
+    private const val OKRA_SOURCE_LABEL = "Source: Food Plant Solutions, Potentially Important Food Plants of Ghana (2025)."
+
+    /** Okra calendar anchored to direct field sowing; harvest checks are repeated because pods must be picked regularly. */
+    fun okraTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "okra") { "This calendar is currently available for okra only." }
+        require(cycle.plantedAt > 0L) { "Set the okra field sowing date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Okra · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$OKRA_SOURCE_LABEL\\n$OKRA_GHANA_SOURCE\\nCalendar template: Ghana okra sowing and repeated pod harvest checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check okra emergence", 7, "Inspect during the first week after sowing; emergence depends on seed and moisture.",
+                "Check for an even stand and gaps. Maintain suitable moisture without waterlogging. Thin crowded stations carefully where multiple seedlings emerge."),
+            task("First okra weed-control check", 21, "Inspect early weed competition around 3 weeks after sowing.",
+                "Remove weeds while plants are small. Avoid damaging okra roots and stems."),
+            task("Inspect okra flowering and plant health", 42, "Check crop development from about six weeks after sowing.",
+                "Inspect flowering, leaf condition and pest damage. Record symptoms and use Grow Assistant for a plant-health assessment where needed."),
+            task("Check first okra pod harvest readiness", 56, "Food Plant Solutions reports first harvest commonly around 8–10 weeks after sowing; actual timing varies.",
+                "Inspect pods and harvest when young and tender. Do not rely on the reminder date alone; check pod size and tenderness."),
+            *listOf(63, 70, 77, 84, 91, 98).mapIndexed { index, day ->
+                task("Okra pod harvest check ${index + 2}", day,
+                    "Continue regular picking; the Ghana guide reports pod harvests can continue for 1–2 months.",
+                    "Pick suitable young pods regularly. Leaving mature pods on the plant can reduce the development of new pods. Record actual harvest dates and quantities.")
+            }
+        )
+    }
+
+    const val GARDEN_EGG_GHANA_SOURCE = "https://stma.gov.gh/EU/documents/NEW-MANUAL.pdf"
+    const val GARDEN_EGG_EDUCATION_SOURCE = "https://curriculumresources.edu.gh/wp-content/uploads/2025/09/Agriculture-TM.pdf"
+    private const val GARDEN_EGG_SOURCE_LABEL = "Sources: Sekondi-Takoradi Metropolitan Assembly backyard production manual; Ghana Ministry of Education Agriculture Teacher Manual (2025)."
+
+    /** Garden egg calendar anchored to field transplanting, not nursery sowing. */
+    fun gardenEggTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "garden_egg") { "This calendar is currently available for garden egg only." }
+        require(cycle.plantedAt > 0L) { "Set the garden egg field transplanting date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Garden egg · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$GARDEN_EGG_SOURCE_LABEL\\n$GARDEN_EGG_GHANA_SOURCE\\n$GARDEN_EGG_EDUCATION_SOURCE\\nCalendar template: Ghana garden egg transplant and harvest checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check garden egg transplant establishment", 7, "About one week after transplanting.",
+                "Check seedling survival, wilting, soil moisture and missing plants. Replace failed seedlings where practical."),
+            task("First garden egg weed-control check", 14, "Inspect early weed competition during the first two weeks.",
+                "Remove weeds carefully without disturbing crop roots. Maintain suitable soil moisture and drainage."),
+            task("Inspect garden egg plant health and flowering", 28, "Inspect crop growth during the first month after transplanting.",
+                "Check leaves, stems and flowers for pest or disease symptoms. Watch for aphids, whiteflies, fruit borers and wilt; record symptoms and seek local extension advice."),
+            task("Check garden egg fruit development", 42, "Inspect fruit set and plant condition from around six weeks after transplanting.",
+                "Check that plants are setting fruit and monitor fruit damage. Avoid harvesting immature fruit before it reaches the desired size."),
+            task("First garden egg harvest readiness check", 60, "The STMA manual gives about two months after transplanting; the Ghana education manual gives a broader 70–90 day range.",
+                "Harvest firm fruits that have reached the desired size. Do not wait until fruits become overripe. Use the plant and fruit condition rather than the reminder date alone."),
+            task("Garden egg harvest check", 74, "Continue checking through the 70–90 day range and thereafter while the plants remain productive.",
+                "Harvest suitable fruits by hand using clean scissors or shears. Handle gently to avoid bruising and record actual quantities."),
+            task("Review garden egg harvest and plant health", 88, "Within the later part of the Ghana Ministry of Education's 70–90 day first-harvest range.",
+                "Continue picking suitable fruits regularly while plants remain productive. Inspect for pest, disease and declining plant vigour; do not stop harvesting solely because this reminder is due.")
+        )
+    }
+
+    const val GROUNDNUT_4R_SOURCE = "https://www.apni.net/wp-content/uploads/2023/06/4R-Groundnut-Guide-N-Ghana.pdf"
+    const val GROUNDNUT_CSIR_SOURCE = "https://sari.csir.org.gh/index.php/crop-varieties/"
+    private const val GROUNDNUT_SOURCE_LABEL = "Sources: APNI/CSIR-SARI 4R Groundnut Cropping Guide for Northern Ghana (2023); CSIR-SARI crop variety information."
+
+    /** Groundnut calendar anchored to field sowing; maturity checks do not assume one variety. */
+    fun groundnutTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "groundnut") { "This calendar is currently available for groundnut only." }
+        require(cycle.plantedAt > 0L) { "Set the groundnut field sowing date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Groundnut · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$GROUNDNUT_SOURCE_LABEL\\n$GROUNDNUT_4R_SOURCE\\n$GROUNDNUT_CSIR_SOURCE\\nCalendar template: Ghana groundnut field management and maturity checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check groundnut emergence", 7, "Inspect during the first week after sowing.",
+                "Check plant emergence and gaps. Inspect for seedling damage from birds, rodents or poor seed establishment."),
+            task("First groundnut weed-control check", 21, "The 4R Northern Ghana guide recommends the first weeding at about 3 weeks after planting.",
+                "Remove weeds before flowering. Avoid covering young plants with soil and protect the crop stand."),
+            task("Second groundnut weed-control and stand check", 42, "The 4R guide recommends another weeding at around 6 weeks after planting.",
+                "Check weed pressure and plant vigour. As flowering and pegging begin, avoid hoeing close to plants because this can damage developing pegs and pods."),
+            task("Inspect groundnut flowering and pegging", 49, "Inspect flowering and early pegging around this stage; timing varies by variety and conditions.",
+                "Avoid disturbing flowers and soil around the plant base. Check that pegs can enter loose soil and inspect for pests."),
+            task("Review groundnut pest and disease pressure", 60, "Continue weekly field monitoring through crop development.",
+                "Inspect for aphids, leaf miner, termites, leaf spots and rosette symptoms. Remove and safely manage affected plants where appropriate; seek local extension advice for treatment."),
+            task("Check groundnut maturity", 90, "Some Northern Ghana varieties mature around 90 days; others take about 110–120 days.",
+                "Randomly dig a few plants and inspect pods. Do not use leaf yellowing alone as the maturity test. If most pods are not mature, wait and check again."),
+            task("Recheck groundnut pod maturity", 110, "The 4R guide lists varieties with maturity around 110 days as well as earlier types.",
+                "Crack sample pods and inspect the inside walls. Harvest only when most sampled pods show maturity; avoid harvesting too early or too late."),
+            task("Final groundnut maturity and harvest readiness check", 120, "The 4R guide lists some varieties at about 120 days; weather and variety affect maturity.",
+                "Use sample pod inspection rather than the calendar alone. Harvest during a suitable dry period, lift plants carefully, remove soil from pods and dry on a clean raised surface or tarpaulin to reduce contamination risk.")
+        )
+    }
+
+    const val YAM_GHANA_SOURCE = "https://www.accessagriculture.org/sites/default/files/2026-01/Potentially%20Important%20Food%20Plants%20of%20Ghana_English.pdf"
+    const val YAM_STMA_SOURCE = "https://stma.gov.gh/EU/documents/NEW-MANUAL.pdf"
+    private const val YAM_SOURCE_LABEL = "Sources: Food Plant Solutions, Potentially Important Food Plants of Ghana (2025); Sekondi-Takoradi Metropolitan Assembly backyard production manual."
+
+    /** Yam calendar anchored to planting setts in the field; maturity is an inspection window, not a fixed date. */
+    fun yamTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "yam") { "This calendar is currently available for yam only." }
+        require(cycle.plantedAt > 0L) { "Set the yam sett planting date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Yam · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$YAM_SOURCE_LABEL\\n$YAM_GHANA_SOURCE\\n$YAM_STMA_SOURCE\\nCalendar template: Ghana yam field and maturity checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check yam sett establishment", 7, "Inspect about one week after planting.",
+                "Check emergence, soil moisture and drainage. Replace failed planting stations where practical. Avoid waterlogging."),
+            task("Inspect yam vine growth and staking", 30, "Check vine establishment during the first month.",
+                "Provide a strong support stake where the variety needs climbing support. Guide vines carefully and avoid damaging growing points."),
+            task("Check yam weed pressure and mound condition", 60, "Inspect weeds and soil cover during early vine growth.",
+                "Control weeds without exposing tubers. Maintain loose, well-drained soil and repair mound or ridge erosion where needed."),
+            task("Review yam canopy and plant health", 90, "Inspect crop growth and leaf health during active vegetative growth.",
+                "Look for leaf spots, unusual yellowing, wilting and pest damage. Record symptoms and seek local extension advice."),
+            task("Check yam tuber development and soil cover", 150, "Inspect during the main tuber-development period; the first five months are important for rainfall and crop growth.",
+                "Check for exposed tubers or cracks that allow light to reach tubers. Carefully restore soil cover without injuring the plant."),
+            task("Review yam vine senescence and crop condition", 210, "Use crop stage and local variety knowledge; maturity varies by species, altitude and season.",
+                "Observe vine and leaf condition, but do not use yellowing alone as proof of maturity. Check for disease or stress before deciding whether to harvest."),
+            task("Begin yam maturity inspection", 270, "The Ghana food-plant guide reports a broad maturity range of about 5–10 months for greater yam, depending on conditions.",
+                "Inspect a small sample only where practical and confirm maturity with local variety guidance. Do not harvest the whole crop just because this reminder is due."),
+            task("Reassess yam maturity and harvest readiness", 300, "Continue checking within the broad 5–10 month range and follow local extension guidance.",
+                "Harvest when the variety and tuber condition indicate maturity. Handle tubers carefully to avoid cuts and bruising; record actual harvest date and quantity.")
+        )
+    }
+
+    const val COCOYAM_GHANA_SOURCE = "https://www.accessagriculture.org/sites/default/files/2026-01/Potentially%20Important%20Food%20Plants%20of%20Ghana_English.pdf"
+    const val COCOYAM_CSIR_SOURCE = "https://www.csir.org.gh/images/new/csir_media/forms/newsletter/crop%20varieties%20released%20and%20registered%20in%20ghana.pdf"
+    private const val COCOYAM_SOURCE_LABEL = "Sources: Food Plant Solutions, Potentially Important Food Plants of Ghana (2025); CSIR crop varieties released and registered in Ghana."
+
+    /** Cocoyam calendar anchored to planting corms, cormels or viable corm sections. */
+    fun cocoyamTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "cocoyam") { "This calendar is currently available for cocoyam only." }
+        require(cycle.plantedAt > 0L) { "Set the cocoyam planting date before creating the crop calendar." }
+        fun dueAt(day: Int) = Calendar.getInstance().apply { timeInMillis = cycle.plantedAt; add(Calendar.DAY_OF_YEAR, day) }.timeInMillis
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title, category = "Crop production", dueDate = dueAt(day), activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Cocoyam · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$COCOYAM_SOURCE_LABEL\\n$COCOYAM_GHANA_SOURCE\\n$COCOYAM_CSIR_SOURCE\\nCalendar template: Ghana cocoyam field and maturity checks".take(2000),
+            reminderEnabled = true, cropProductionCycleId = cycle.id
+        )
+        return listOf(
+            task("Check cocoyam planting establishment", 7, "Inspect about one week after planting.",
+                "Check sprouting, soil moisture and drainage. Replace failed planting stations where practical."),
+            task("Inspect cocoyam weed pressure", 30, "Check early weed competition during the first month.",
+                "Remove weeds carefully. Weed control is important, especially while the canopy is still developing."),
+            task("Review cocoyam leaf health and soil moisture", 60, "Inspect crop condition during active leaf growth.",
+                "Check leaf health, moisture and drainage. Cocoyam prefers moist, well-drained soil; avoid prolonged waterlogging."),
+            task("Check cocoyam canopy and corm development", 90, "Inspect stand development around three months after planting.",
+                "Check plant vigour, competition and signs of root or corm rot. Keep the field clean and avoid injuring the corms."),
+            task("Review cocoyam weed control and crop health", 180, "Continue periodic inspections through the growing season.",
+                "Maintain weed control and suitable soil moisture. Inspect for disease symptoms and seek local extension advice where plants decline."),
+            task("Begin cocoyam maturity inspection", 270, "Food Plant Solutions reports a crop duration of about nine months; some crops may be left until 12 months.",
+                "Inspect plant condition and cormel development. Harvest selectively only where practical; the guide notes that cormels can be removed while the main stem is covered again."),
+            task("Review cocoyam cormel development", 300, "Continue checking around the nine-to-twelve-month period.",
+                "Assess cormel size and market or household requirements. Do not treat the reminder date as a fixed harvest instruction."),
+            task("Review cocoyam maturity and harvest readiness", 365, "The Ghana guide notes crops may be left for up to 12 months before harvest.",
+                "Confirm maturity from crop condition and local variety guidance. Harvest carefully to avoid damaging cormels; store in dry, cool, well-ventilated conditions.")
+        )
+    }
+
 }
