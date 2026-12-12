@@ -258,4 +258,31 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun cassavaCalendarUsesEarlyWeedWindowAndVarietySpecificMaturityReviews() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 101L, plotId = 13L, productionUnitId = 9L, cropKey = "cassava", cropName = "Cassava", varietyName = "Afisiafi", plantedAt = planted, cultivatedAreaSqm = 600.0)
+        val tasks = CropCalendarTemplates.cassavaTasks(cycle, "Root crop plot", activityId = 16L)
+        val offsets = tasks.map { ((it.dueDate - planted) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 21, 56, 90, 180, 270, 365), offsets)
+        assertEquals(7, tasks.size)
+        assertTrue(tasks.all { it.cropProductionCycleId == 101L })
+        assertTrue(tasks.all { it.productionUnitId == 9L && it.activityId == 16L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.CASSAVA_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.CASSAVA_VARIETY_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Afisiafi") })
+        assertTrue(tasks[2].notes.contains("2–8 weeks"))
+        assertTrue(tasks.last().notes.contains("12–15 months"))
+    }
+
+    @Test fun cassavaTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(plotId = 1L, cropKey = "maize", cropName = "Maize", plantedAt = 1L, cultivatedAreaSqm = 100.0)
+        try {
+            CropCalendarTemplates.cassavaTasks(cycle, "Plot")
+            fail("A cassava template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("cassava only"))
+        }
+    }
+
 }
