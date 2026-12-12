@@ -98,6 +98,15 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
                             TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
+                            if (cycle.cropKey == "maize" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA maize calendar") }) {
+                                TextButton(onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.maizeTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                }) { Text("Generate maize calendar") }
+                            }
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
                         }
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
