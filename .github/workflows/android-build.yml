@@ -59,4 +59,29 @@ jobs:
           retention-days: 30
 
       - name: Run unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon testDebugUnitTest 2>&1 | tee /tmp/farmdecor-unit-tests.log
+          test_status=${PIPESTATUS[0]}
+
+          # Robolectric downloads Android runtime jars during test execution.
+          # Retry once only when the failure is the known transient Maven fetch error.
+          if [ "$test_status" -ne 0 ] && grep -Eq 'MavenArtifactFetcher|java.io.IOException at HttpURLConnection' /tmp/farmdecor-unit-tests.log; then
+            echo "Detected a Robolectric Maven artifact fetch failure; retrying the unit tests once."
+            ./gradlew --no-daemon testDebugUnitTest
+            exit $?
+          fi
+
+          exit "$test_status"
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: farmdecor-unit-test-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
