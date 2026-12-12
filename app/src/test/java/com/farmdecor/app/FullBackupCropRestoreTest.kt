@@ -105,7 +105,7 @@ class FullBackupCropRestoreTest {
 
             val repository = FarmRepository(db)
             val firstImport = repository.importFullBackup(backup)
-            assertEquals(4, firstImport.first)
+            assertEquals(5, firstImport.first)
             assertEquals(0, firstImport.second)
 
             val restoredProfile = dao.farmProfileOnce()
@@ -135,7 +135,7 @@ class FullBackupCropRestoreTest {
 
             val secondImport = repository.importFullBackup(backup)
             assertEquals(0, secondImport.first)
-            assertTrue(secondImport.second >= 4)
+            assertTrue(secondImport.second >= 5)
             assertEquals(2, dao.landPlotsOnce().size)
             assertEquals(2, dao.cropProductionCyclesOnce().size)
             assertEquals(2, dao.cropHarvestRecordsAllOnce().size)
