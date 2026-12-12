@@ -314,4 +314,33 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun bananaCalendarUsesGhanaMaturityRangeAndAfricanManagementGuidance() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 121L, plotId = 15L, productionUnitId = 11L, cropKey = "banana", cropName = "Banana", varietyName = "Cavendish", plantedAt = planted, cultivatedAreaSqm = 800.0)
+        val tasks = CropCalendarTemplates.bananaTasks(cycle, "Banana plot", activityId = 18L)
+        val offsets = tasks.map { ((it.dueDate - planted) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 30, 60, 90, 180, 270, 365, 450, 540), offsets)
+        assertEquals(9, tasks.size)
+        assertTrue(tasks.all { it.cropProductionCycleId == 121L })
+        assertTrue(tasks.all { it.productionUnitId == 11L && it.activityId == 18L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.BANANA_GHANA_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.BANANA_MANAGEMENT_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Cavendish") })
+        assertTrue(tasks[1].notes.contains("shallow"))
+        assertTrue(tasks[2].notes.contains("mother, daughter and granddaughter"))
+        assertTrue(tasks[6].notes.contains("6–18 months"))
+        assertTrue(tasks.last().notes.contains("shaded with good ventilation"))
+    }
+
+    @Test fun bananaTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(plotId = 1L, cropKey = "plantain", cropName = "Plantain", plantedAt = 1L, cultivatedAreaSqm = 100.0)
+        try {
+            CropCalendarTemplates.bananaTasks(cycle, "Plot")
+            fail("A banana template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("banana only"))
+        }
+    }
+
 }
