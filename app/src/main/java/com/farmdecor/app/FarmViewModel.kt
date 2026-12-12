@@ -349,7 +349,7 @@ class FarmRepository(private val db: FarmDb) {
     /** Restores a backup made by Export. Returns (added, skipped). Skips invalid rows and records already present. */
     /** Read every table in one SQLite snapshot so concurrent edits cannot produce a mixed-time backup. */
     suspend fun fullBackup(): String = db.withTransaction {
-        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce(), dao.landPlotsOnce(), dao.landBoundaryPointsOnce(), dao.cropProductionCyclesOnce())
+        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce(), dao.landPlotsOnce(), dao.landBoundaryPointsOnce(), dao.cropProductionCyclesOnce(), dao.cropHealthAssessmentLinksOnce())
     }
 
     suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
@@ -357,12 +357,12 @@ class FarmRepository(private val db: FarmDb) {
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
         val backupVersion = root.optInt("schemaVersion", 1)
-        require(backupVersion in 1..3) { "Unsupported FarmDecor backup version" }
+        require(backupVersion in 1..4) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
             "inventoryMovements", "productionLogs", "animals", "animalEvents", "parties", "financeEntries",
-            "budgets", "marketPrices") + if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList()
+            "budgets", "marketPrices") + if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList() + if (backupVersion >= 4) listOf("cropHealthAssessmentLinks") else emptyList()
         require(requiredCollections.all { root.optJSONArray(it) != null }) {
             "This backup is incomplete or damaged. No data was changed."
         }
@@ -481,6 +481,21 @@ class FarmRepository(private val db: FarmDb) {
             existingCycles.add(cycle.copy(id = newCycleId))
             cropCycleMap[row.optLong("id")] = newCycleId
             added++
+        }
+        if (backupVersion >= 4) {
+            val existingHealthLinks = dao.cropHealthAssessmentLinksOnce().associateBy { it.assessmentId }.toMutableMap()
+            val healthLinkRows = root.optJSONArray("cropHealthAssessmentLinks") ?: org.json.JSONArray()
+            for (i in 0 until healthLinkRows.length()) {
+                val row = healthLinkRows.getJSONObject(i)
+                val assessmentId = row.optString("assessmentId").trim()
+                val cycleId = if (row.isNull("cropProductionCycleId")) null else cropCycleMap[row.optLong("cropProductionCycleId")]
+                if (assessmentId.isBlank() || assessmentId.length > 128 || cycleId == null) { skipped++; continue }
+                if (existingHealthLinks.containsKey(assessmentId)) { skipped++; continue }
+                val link = CropHealthAssessmentLink(assessmentId = assessmentId, cropProductionCycleId = cycleId, linkedAt = row.optLong("linkedAt", System.currentTimeMillis()))
+                dao.saveCropHealthAssessmentLink(link)
+                existingHealthLinks[assessmentId] = link
+                added++
+            }
         }
         val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
         val existingTasks = dao.tasksOnce().toMutableList()
