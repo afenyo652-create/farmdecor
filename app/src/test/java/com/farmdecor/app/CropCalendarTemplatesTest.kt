@@ -349,4 +349,53 @@ class CropCalendarTemplatesTest {
         assertEquals("Banana", banana?.name)
     }
 
+
+    @Test fun okraCalendarProvidesRepeatedHarvestChecksAndKeepsCycleLinks() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 101L, plotId = 1L, productionUnitId = 2L, cropKey = "okra", cropName = "Okra", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.okraTasks(cycle, "Garden", 3L)
+        assertEquals(listOf(7, 21, 42, 56, 63, 70, 77, 84, 91, 98), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 101L && it.productionUnitId == 2L && it.activityId == 3L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.OKRA_GHANA_SOURCE) })
+    }
+
+    @Test fun gardenEggCalendarUsesFieldTransplantDateAndGhanaHarvestWindow() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 102L, plotId = 1L, cropKey = "garden_egg", cropName = "Garden egg", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.gardenEggTasks(cycle, "Garden")
+        assertEquals(listOf(7, 14, 28, 42, 60, 74, 88), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 102L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.GARDEN_EGG_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.GARDEN_EGG_EDUCATION_SOURCE) })
+    }
+
+    @Test fun groundnutCalendarUsesVarietySensitiveMaturityInspections() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 103L, plotId = 1L, cropKey = "groundnut", cropName = "Groundnut", varietyName = "SARINUT 2", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.groundnutTasks(cycle, "Plot")
+        assertEquals(listOf(7, 21, 42, 49, 60, 90, 110, 120), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 103L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.GROUNDNUT_4R_SOURCE) })
+        assertTrue(tasks.last().notes.contains("sample pod"))
+    }
+
+    @Test fun yamCalendarUsesBroadMaturityInspectionWindow() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 104L, plotId = 1L, cropKey = "yam", cropName = "Yam", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.yamTasks(cycle, "Plot")
+        assertEquals(listOf(7, 30, 60, 90, 150, 210, 270, 300), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 104L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.YAM_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.YAM_STMA_SOURCE) })
+        assertTrue(tasks.last().notes.contains("not harvest"))
+    }
+
+    @Test fun cocoyamCalendarUsesNineToTwelveMonthInspectionWindow() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 105L, plotId = 1L, cropKey = "cocoyam", cropName = "Cocoyam", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.cocoyamTasks(cycle, "Plot")
+        assertEquals(listOf(7, 30, 60, 90, 180, 270, 300, 365), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 105L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.COCOYAM_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.COCOYAM_CSIR_SOURCE) })
+        assertTrue(tasks.last().notes.contains("up to 12 months"))
+    }
+
 }
