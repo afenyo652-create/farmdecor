@@ -385,6 +385,67 @@ object CropCalendarTemplates {
         )
     }
 
+
+    const val PLANTAIN_SOURCE = "https://s24.q4cdn.com/382246808/files/doc_downloads/operations_projects/africa/documents/AILAP%E2%80%93AhafoSouthProjectAnnex11a_1_0.pdf"
+    const val PLANTAIN_MANAGEMENT_SOURCE = "https://cgspace.cgiar.org/server/api/core/bitstreams/ba5d6485-8826-440f-a466-86f31c05ee0f/content"
+    const val PLANTAIN_RESEARCH_SOURCE = "https://cspace.csirgh.com/items/show/141"
+    private const val PLANTAIN_SOURCE_LABEL = "Sources: Ghana AILAP Plantain Production Guide; CTA/PRO-AGRO Improved Plantain Production; CSIR-CRI plantain weeding study."
+
+    /**
+     * Plantain calendar anchored to the date healthy suckers are planted in the field.
+     * Ghana guidance gives a broad 12–18 month maturity range, so harvest reminders are inspections.
+     */
+    fun plantainTasks(cycle: CropProductionCycle, plotName: String, activityId: Long? = null): List<FarmTask> {
+        require(cycle.cropKey == "plantain") { "This calendar is currently available for plantain only." }
+        require(cycle.plantedAt > 0L) { "Set the date plantain suckers were planted in the field before creating the crop calendar." }
+
+        fun dueAt(days: Int): Long = Calendar.getInstance().apply {
+            timeInMillis = cycle.plantedAt
+            add(Calendar.DAY_OF_YEAR, days)
+        }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Plantain · Plot: $plotName · Variety: ${cycle.varietyName.ifBlank { "Not recorded" }}\\nSuggested timing: $timing\\n$guidance\\n$PLANTAIN_SOURCE_LABEL\\n$PLANTAIN_SOURCE\\n$PLANTAIN_MANAGEMENT_SOURCE\\n$PLANTAIN_RESEARCH_SOURCE\\nCalendar template: Ghana plantain field calendar".take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check plantain sucker establishment", 7,
+                "About one week after planting healthy suckers.",
+                "Check that suckers remain upright and are establishing. Inspect soil moisture, drainage, wind exposure and gaps. Use healthy planting material and replace failed stands where practical."),
+            task("First plantain weed-control check", 28,
+                "Keep the field as weed-free as practical during the first four weeks after planting.",
+                "Remove competing weeds while avoiding damage to plantain roots and the corm. CSIR-CRI research found early weed control important for false-horn plantain; adjust the method to field conditions."),
+            task("Review plantain weed control and stand survival", 60,
+                "Around two months after planting.",
+                "Check survival and replant dead stands where practical. Inspect weed pressure and maintain a clean field. Keep soil around the plant well drained."),
+            task("Repeat plantain weed and mulch inspection", 84,
+                "Continue regular weed control through the first six months; inspect at roughly three-month intervals after early establishment.",
+                "Remove weeds before they compete strongly. Retain suitable plant residues as mulch where disease and pest sanitation allow; keep the base clear of rotting debris."),
+            task("Check plantain desuckering and leaf sanitation", 168,
+                "Review sucker numbers and plant condition during the first six months.",
+                "During early shooting, retain only one or two healthy, well-positioned suckers as appropriate and remove excess suckers. Remove old, dead leaves; do not cut healthy green leaves needed for bunch development."),
+            task("Inspect plantain stand, pests and support needs", 270,
+                "Around nine months after planting; inspect actual crop development.",
+                "Check for leaf spots, yellowing, lodging, wind damage and weevil or nematode symptoms. Record symptoms and use Grow Assistant for assessment. Keep the field clean and support plants when bunches begin to develop."),
+            task("Begin checking plantain flowering and bunch development", 365,
+                "Ghana's AILAP guide gives a broad 12–18 month maturity range depending on variety; begin checking crop stage around the 12-month point.",
+                "Inspect for flowering and bunch formation. Record the actual flowering date in a farm activity or custom task because harvest timing depends on variety and bunch development, not this calendar date."),
+            task("Review plantain harvest readiness", 450,
+                "Continue maturity inspections within the Ghana guide's broad 12–18 month range.",
+                "Check bunch development and fruit shape. Ghana guidance notes that full fingers are harvested and sharp, angular edges indicate immaturity. Do not harvest solely because this reminder is due; record actual harvest date and bunch weight."),
+            task("Review plantain maturity and harvest readiness", 540,
+                "End of the broad 12–18 month maturity range; some varieties or field conditions may take longer.",
+                "Inspect the bunch carefully. Look for full, rounded fingers and reduced sharpness of the fruit edges; variety affects maturity. If the bunch is still immature, continue monitoring and record the actual harvest when ready.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
