@@ -12,11 +12,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** 30-second first-run setup: what are you raising, how many, and is it only for home. Everything can be changed later. */
+/** First-run setup records the farm's purpose separately from the app's simple/full-tools display mode. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Onboarding(vm: FarmViewModel, onDone: (UiMode) -> Unit) {
     var type by remember { mutableStateOf(ActivityType.POULTRY) }
-    var name by remember { mutableStateOf("") }; var count by remember { mutableStateOf("") }; var sells by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }; var count by remember { mutableStateOf("") }; var farmType by remember { mutableStateOf(FarmType.HOME_BASED) }
     val countVal = count.toDoubleOrNull()
     val countOk = count.isBlank() || (countVal != null && countVal.isFinite() && countVal >= 0)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -30,13 +30,19 @@ import androidx.compose.ui.unit.sp
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.onboarding_name)) })
             if (hasStock(type)) OutlinedTextField(count, { count = it }, Modifier.fillMaxWidth(), singleLine = true, isError = !countOk,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), label = { Text(stringResource(R.string.onboarding_count)) })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !sells, onClick = { sells = false }, label = { Text(stringResource(R.string.onboarding_home)) })
-                FilterChip(selected = sells, onClick = { sells = true }, label = { Text(stringResource(R.string.onboarding_sell)) }) }
+            Text("How do you currently use your farm?", fontWeight = FontWeight.SemiBold)
+            Text("You can change this later. Selling occasional surplus does not make a home farm commercial.", style = MaterialTheme.typography.bodySmall)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FarmType.entries.filter { it != FarmType.UNSPECIFIED }.forEach { option ->
+                    FilterChip(selected = farmType == option, onClick = { farmType = option }, label = { Text(option.label) })
+                }
+            }
             Button(onClick = {
                 vm.addActivityWithStock(name.trim(), type, countVal ?: 0.0)
-                onDone(if (sells) UiMode.BUSINESS else UiMode.HOME) }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank() && countOk) { Text(stringResource(R.string.onboarding_start)) }
-            TextButton(onClick = { onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
+                vm.saveProfile(FarmProfile(farmType = farmType.name))
+                onDone(if (farmType == FarmType.HOME_BASED) UiMode.HOME else UiMode.BUSINESS)
+            }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank() && countOk) { Text(stringResource(R.string.onboarding_start)) }
+            TextButton(onClick = { vm.saveProfile(FarmProfile(farmType = FarmType.HOME_BASED.name)); onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
         }
     }
 }
