@@ -144,6 +144,72 @@ object CropCalendarTemplates {
         }
     }
 
+
+    const val TOMATO_SOURCE = "https://www.mofa.gov.gh/site/images/pdf/production_guides/TOMATO_Production_Guide.pdf"
+    private const val TOMATO_SOURCE_LABEL = "Source: Ghana Ministry of Food and Agriculture, Tomato Production Guide (2020)."
+
+    /**
+     * Tomato field calendar anchored to the date seedlings are transplanted into the plot.
+     * MoFA gives harvest maturity as 60–85 days after seedlings are set out, depending on variety.
+     * Tasks are inspection prompts; harvest readiness must be judged from fruit condition.
+     */
+    fun tomatoTasks(
+        cycle: CropProductionCycle,
+        plotName: String,
+        activityId: Long? = null
+    ): List<FarmTask> {
+        require(cycle.cropKey == "tomato") { "This calendar is currently available for tomato only." }
+        require(cycle.plantedAt > 0L) { "Set the field transplanting date before creating the tomato calendar." }
+
+        fun dueAt(days: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = cycle.plantedAt
+                add(Calendar.DAY_OF_YEAR, days)
+            }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Tomato · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$TOMATO_SOURCE_LABEL\\n$TOMATO_SOURCE\\nCalendar template: Ghana MoFA tomato field calendar"
+                .take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check tomato transplant establishment", 7,
+                "About one week after field transplanting.",
+                "Check seedling survival, wilting, gaps and soil moisture. Maintain good drainage; tomato is sensitive to waterlogged soil."),
+            task("Begin weekly tomato pest and disease scouting", 14,
+                "Start monitoring from the seedling stage and continue at least weekly.",
+                "Inspect lower leaves, stems and growing points for aphids, whiteflies, leaf mines, wilting and unusual spots. Record symptoms and use Grow Assistant for assessment when needed. Do not apply pesticides solely because this reminder appears."),
+            task("Check tomato weed control", 21,
+                "Inspect the field regularly during early growth; MoFA recommends timely, frequent shallow weeding.",
+                "Remove weeds while avoiding damage to tomato roots. Keep the field clean throughout the season and maintain drainage."),
+            task("Check tomato staking or plant support", 28,
+                "Inspect plant growth and install or adjust supports before developing fruit rests on the soil.",
+                "MoFA describes staking or caging to keep developing fruits off the ground. Choose a support system suited to the variety and growth habit."),
+            task("Inspect tomato flowering and fruit development", 45,
+                "Check crop development as flowering and fruit set progress; timing varies with variety and conditions.",
+                "Look for fruit set, fruit damage, cracking, wilting and pest or disease symptoms. Keep water supply as consistent as practical and avoid waterlogging."),
+            task("Begin checking tomato harvest readiness", 60,
+                "MoFA gives 60–85 days from field transplanting to ripening, depending on variety.",
+                "This is the start of the harvest inspection window, not a guaranteed harvest date. Check fruit colour and firmness; harvest at breaker or fully ripe firm stage according to the market."),
+            task("Continue tomato harvest-readiness checks", 70,
+                "Continue inspecting fruit during the 60–85 day maturity window.",
+                "Once fruits begin turning red, inspect daily and pick those that are fully red and firm, but not hard. Record each actual harvest date and quantity."),
+            task("Continue tomato harvest-readiness checks", 80,
+                "Continue inspecting fruit during the 60–85 day maturity window.",
+                "Harvest maturity varies by variety. Check fruit condition rather than relying on the calendar date; handle carefully and keep harvested fruit shaded."),
+            task("Review tomato harvest maturity", 85,
+                "End of the MoFA's typical 60–85 day ripening window; later varieties or conditions may take longer.",
+                "If fruit is not ready, do not force harvest or mark the crop failed. Continue field inspections and record actual harvests as they occur.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
