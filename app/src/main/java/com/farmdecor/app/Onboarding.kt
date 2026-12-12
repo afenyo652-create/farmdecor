@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 @Composable fun Onboarding(vm: FarmViewModel, onDone: (UiMode) -> Unit) {
     var type by remember { mutableStateOf(ActivityType.POULTRY) }
     var name by remember { mutableStateOf("") }; var count by remember { mutableStateOf("") }; var farmType by remember { mutableStateOf(FarmType.HOME_BASED) }
+    var setupError by remember { mutableStateOf<String?>(null) }
     val countVal = count.toDoubleOrNull()
     val countOk = count.isBlank() || (countVal != null && countVal.isFinite() && countVal >= 0)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -37,12 +38,17 @@ import androidx.compose.ui.unit.sp
                     FilterChip(selected = farmType == option, onClick = { farmType = option }, label = { Text(option.label) })
                 }
             }
+            setupError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(onClick = {
-                vm.addActivityWithStock(name.trim(), type, countVal ?: 0.0)
-                vm.saveFarmType(farmType)
-                onDone(if (farmType == FarmType.HOME_BASED) UiMode.HOME else UiMode.BUSINESS)
+                setupError = null
+                vm.completeOnboarding(name.trim(), type, countVal ?: 0.0, farmType,
+                    onDone = { onDone(if (farmType == FarmType.HOME_BASED) UiMode.HOME else UiMode.BUSINESS) },
+                    onError = { setupError = it })
             }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank() && countOk) { Text(stringResource(R.string.onboarding_start)) }
-            TextButton(onClick = { vm.saveFarmType(FarmType.HOME_BASED); onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
+            TextButton(onClick = {
+                setupError = null
+                vm.saveFarmType(FarmType.HOME_BASED, onDone = { onDone(UiMode.HOME) }, onError = { setupError = it })
+            }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
         }
     }
 }
