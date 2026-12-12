@@ -343,4 +343,10 @@ class CropCalendarTemplatesTest {
         }
     }
 
+    @Test fun bananaCalendarCropIsSelectableInProductionCatalogue() {
+        val banana = CropCatalogue.crops.firstOrNull { it.key == "banana" }
+        assertTrue(banana != null)
+        assertEquals("Banana", banana?.name)
+    }
+
 }
