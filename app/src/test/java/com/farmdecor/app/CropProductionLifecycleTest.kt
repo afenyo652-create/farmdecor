@@ -81,6 +81,47 @@ class CropProductionLifecycleTest {
     }
 
     @Test
+    fun updatingHarvestCannotMoveItToAnotherCycleOrLeaveFirstHarvestStale() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val db = Room.inMemoryDatabaseBuilder(context, FarmDb::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.dao()
+            val plotId = dao.insertLandPlot(
+                LandPlot(name = "Two-crop garden", shapeType = "RECTANGLE", areaSquareMetres = 200.0, perimeterMetres = 60.0)
+            )
+            val firstCycleId = dao.insertCropProductionCycle(
+                CropProductionCycle(plotId = plotId, cropKey = "tomato", cropName = "Tomato", plantedAt = 1_000L, cultivatedAreaSqm = 50.0)
+            )
+            val secondCycleId = dao.insertCropProductionCycle(
+                CropProductionCycle(plotId = plotId, cropKey = "pepper", cropName = "Pepper", plantedAt = 1_000L, cultivatedAreaSqm = 50.0)
+            )
+            val harvestId = dao.insertCropHarvestRecord(
+                CropHarvestRecord(cropProductionCycleId = firstCycleId, harvestedAt = 5_000L, quantity = 4.0)
+            )
+            val repository = FarmRepository(db)
+
+            val failure = runCatching {
+                repository.updateCropHarvestRecord(
+                    dao.cropHarvestRecordsAllOnce().single().copy(cropProductionCycleId = secondCycleId, harvestedAt = 6_000L)
+                )
+            }.exceptionOrNull()
+
+            assertTrue(failure is IllegalArgumentException)
+            assertTrue(failure?.message?.contains("cannot be moved") == true)
+            val retainedHarvest = dao.cropHarvestRecordsAllOnce().single()
+            assertEquals(harvestId, retainedHarvest.id)
+            assertEquals(firstCycleId, retainedHarvest.cropProductionCycleId)
+            assertEquals(5_000L, retainedHarvest.harvestedAt)
+            assertEquals(5_000L, dao.cropProductionCycleOnce(firstCycleId)?.actualHarvestAt)
+            assertNull(dao.cropProductionCycleOnce(secondCycleId)?.actualHarvestAt)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun plotWithCropHistoryCannotBeDeletedAndKeepsItsBoundaryPoints() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val db = Room.inMemoryDatabaseBuilder(context, FarmDb::class.java)
