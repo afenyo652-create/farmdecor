@@ -3,6 +3,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -15,7 +17,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable fun MyFarm(vm: FarmViewModel, fullTools: Boolean = true, onFullTools: (Boolean) -> Unit = {}) {
+    val profile by vm.profile.collectAsStateWithLifecycle(initialValue = null)
     val acts by vm.activities.collectAsStateWithLifecycle(); val batches by vm.batches.collectAsStateWithLifecycle(); val recs by vm.records.collectAsStateWithLifecycle()
     var show by remember { mutableStateOf(false) }; var confirmDel by remember { mutableStateOf<FarmActivity?>(null) }; var editingActivity by remember { mutableStateOf<FarmActivity?>(null) }
     val ctx = LocalContext.current
@@ -27,7 +31,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
     Column {
         Text(stringResource(R.string.farm_decor), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.grow_manage_learn), color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
+        Text("Farm setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("This describes your farm, not which app tools are currently visible.", style = MaterialTheme.typography.bodySmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FarmType.entries.filter { it != FarmType.UNSPECIFIED }.forEach { option ->
+                FilterChip(selected = profile?.farmType == option.name, onClick = {
+                    vm.saveProfile((profile ?: FarmProfile()).copy(farmType = option.name))
+                }, label = { Text(option.label) })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { show = true }) { Text(stringResource(R.string.add_farm_activity)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.exportFullBackup { exportBackup(ctx, it) } }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.secondary)) { Text(stringResource(R.string.export_backup)) }
