@@ -385,7 +385,7 @@ class CropCalendarTemplatesTest {
         assertEquals(listOf(7, 30, 60, 90, 150, 210, 270, 300), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
         assertTrue(tasks.all { it.cropProductionCycleId == 104L })
         assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.YAM_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.YAM_STMA_SOURCE) })
-        assertTrue(tasks.last().notes.contains("not harvest"))
+        assertTrue(tasks.last().notes.contains("local extension guidance"))
     }
 
     @Test fun cocoyamCalendarUsesNineToTwelveMonthInspectionWindow() {
