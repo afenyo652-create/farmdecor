@@ -452,7 +452,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
                                 vm.addTasks(CropCalendarTemplates.cocoyamTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
                             }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested cocoyam calendar") }
-                            Text("Use the date corms, cormels or corm sections were planted. Ghana guidance gives about nine months, with some crops left up to 12 months; use the reminders to inspect maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Use the date corms, cormels or corm sections were planted. Ghana guidance gives about 9–12 months, while some CSIR-released varieties are listed at 12–15 months; use the reminders to inspect maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
                         if (cycleTasks.isNotEmpty()) {
