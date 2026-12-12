@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.Flow
 // Enum constant names are stored in the database and in backup files: NEVER rename them, only add new ones.
 enum class ActivityType(val label: String) { CROPS("Crops"), POULTRY("Poultry"), LIVESTOCK("Livestock"), FISH("Fish"), GARDEN("Garden"), OTHER("Other") }
 enum class RecordKind(val label: String) { EXPENSE("Expense"), INCOME("Income"), PRODUCTION("Production"), STOCK("Stock"), EVENT("Event"), HOME_USE("Used at home") }
+enum class FarmType(val label: String) { HOME_BASED("Home-based"), COMMERCIAL("Commercial"), MIXED("Mixed"), UNSPECIFIED("Not set") }
+enum class CropProductionPurpose(val label: String) { HOUSEHOLD("Household consumption"), SALE("Sale"), BOTH("Both"), UNSPECIFIED("Not specified") }
 
 @Entity data class FarmProfile(
     @PrimaryKey val id: Int = 1,
@@ -15,7 +17,8 @@ enum class RecordKind(val label: String) { EXPENSE("Expense"), INCOME("Income"),
     val ownerName: String = "",
     val location: String = "",
     val description: String = "",
-    val currencyCode: String = "GHS"
+    val currencyCode: String = "GHS",
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'") val farmType: String = "UNSPECIFIED"
 )
 
 @Entity(
@@ -316,6 +319,7 @@ data class CropProductionCycle(
     val targetYieldUnit: String = "kg",
     val seedSource: String = "",
     val status: String = "ACTIVE",
+    @ColumnInfo(defaultValue = "'UNSPECIFIED'") val productionPurpose: String = "UNSPECIFIED",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
@@ -466,13 +470,13 @@ data class CropHealthAssessmentLink(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 19, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 20, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build().also { inst = it } }
     }
 }
 
@@ -655,6 +659,14 @@ val MIGRATION_17_18 = object : Migration(17, 18) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS crop_health_assessment_links (assessmentId TEXT NOT NULL, cropProductionCycleId INTEGER, linkedAt INTEGER NOT NULL, PRIMARY KEY(assessmentId), FOREIGN KEY(cropProductionCycleId) REFERENCES CropProductionCycle(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_crop_health_assessment_links_cropProductionCycleId ON crop_health_assessment_links(cropProductionCycleId)")
+    }
+}
+
+/** v19 -> v20 stores farm type and crop-cycle production purpose without reclassifying existing records. */
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE FarmProfile ADD COLUMN farmType TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
+        db.execSQL("ALTER TABLE CropProductionCycle ADD COLUMN productionPurpose TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
     }
 }
 
