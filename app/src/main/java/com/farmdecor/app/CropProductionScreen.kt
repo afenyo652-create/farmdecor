@@ -197,6 +197,10 @@ fun CropProductionSection(vm: FarmViewModel) {
                         }
                         val cycleHarvests = harvestRecords.filter { it.cropProductionCycleId == cycle.id }.sortedByDescending { it.harvestedAt }
                         val harvestTotals = cycleHarvests.groupBy { it.unit }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+                        val harvestLossTotals = cycleHarvests.groupBy { it.unit }.mapValues { (_, rows) -> rows.sumOf { it.lossQuantity } }
+                        val harvestNetTotals = harvestTotals.mapValues { (unit, total) -> total - (harvestLossTotals[unit] ?: 0.0) }
+                        val targetUnit = cycle.targetYieldUnit
+                        val netInTargetUnit = harvestNetTotals[targetUnit]
                         if (cycleHarvests.isNotEmpty()) {
                             Text(
                                 "Harvest recorded: " + harvestTotals.entries.joinToString(" · ") { (unit, total) -> "${"%.2f".format(Locale.US, total)} $unit" },
@@ -204,6 +208,22 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 color = MaterialTheme.colorScheme.secondary
                             )
                             Text("Harvest events: ${cycleHarvests.size} · First harvest: ${cropDateLabel(cycle.actualHarvestAt)}", style = MaterialTheme.typography.bodySmall)
+                            harvestLossTotals.forEach { (unit, lossTotal) ->
+                                if (lossTotal > 0.0) Text("Recorded losses: ${"%.2f".format(Locale.US, lossTotal)} $unit", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (cycle.targetYield != null) {
+                                Text("Target: ${"%.2f".format(Locale.US, cycle.targetYield)} $targetUnit", style = MaterialTheme.typography.bodySmall)
+                                if (netInTargetUnit != null) {
+                                    val progress = netInTargetUnit / cycle.targetYield * 100.0
+                                    Text("Usable harvest: ${"%.2f".format(Locale.US, netInTargetUnit)} $targetUnit · ${"%.1f".format(Locale.US, progress)}% of target", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                    if (targetUnit == "kg") {
+                                        val kgPerHectare = netInTargetUnit / cycle.cultivatedAreaSqm * 10000.0
+                                        Text("Recorded yield rate: ${"%.1f".format(Locale.US, kgPerHectare)} kg/ha", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } else {
+                                    Text("Record harvest in $targetUnit to compare with this target.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                                }
+                            }
                             cycleHarvests.take(3).forEach { harvest ->
                                 Text(
                                     "${cropDateLabel(harvest.harvestedAt)} · ${"%.2f".format(Locale.US, harvest.quantity)} ${harvest.unit}" +
