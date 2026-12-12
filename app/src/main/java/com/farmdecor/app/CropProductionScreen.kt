@@ -152,6 +152,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                         }
 
 
+
+                        if (cycle.cropKey == "cassava" && cycleTasks.none { it.notes.contains("Calendar template: Ghana cassava field and maturity checks") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.cassavaTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested cassava calendar") }
+                            Text(
+                                "Use the date stem cuttings were planted. Harvest reminders are variety-specific maturity inspections, not fixed harvest dates.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "onion" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA onion bulb production") }) {
                             OutlinedButton(
                                 onClick = {
