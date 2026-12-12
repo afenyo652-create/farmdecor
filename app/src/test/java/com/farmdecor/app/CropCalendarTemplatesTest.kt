@@ -130,4 +130,46 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun tomatoCalendarUsesTransplantDateForSourcedTasksAndHarvestWindow() {
+        val transplantDate = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 5, 12, 0, 0)
+        }.timeInMillis
+        val cycle = CropProductionCycle(
+            id = 71L,
+            plotId = 10L,
+            productionUnitId = 6L,
+            cropKey = "tomato",
+            cropName = "Tomato",
+            plantedAt = transplantDate,
+            cultivatedAreaSqm = 250.0
+        )
+        val tasks = CropCalendarTemplates.tomatoTasks(cycle, "Vegetable plot", activityId = 13L)
+        val offsets = tasks.map { ((it.dueDate - transplantDate) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 14, 21, 28, 45, 60, 70, 80, 85), offsets)
+        assertTrue(tasks.all { it.cropProductionCycleId == 71L })
+        assertTrue(tasks.all { it.productionUnitId == 6L && it.activityId == 13L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.TOMATO_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Ghana MoFA tomato field calendar") })
+        assertTrue(tasks[5].notes.contains("60–85 days"))
+        assertTrue(tasks.last().notes.contains("do not force harvest"))
+    }
+
+    @Test fun tomatoTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(
+            plotId = 1L,
+            cropKey = "pepper",
+            cropName = "Pepper",
+            plantedAt = 1L,
+            cultivatedAreaSqm = 100.0
+        )
+        try {
+            CropCalendarTemplates.tomatoTasks(cycle, "Plot")
+            fail("A tomato template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("tomato only"))
+        }
+    }
+
 }
