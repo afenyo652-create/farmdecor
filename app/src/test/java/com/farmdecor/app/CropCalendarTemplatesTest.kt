@@ -172,4 +172,47 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun pepperCalendarUsesMoFATransplantAndRepeatedHarvestWindows() {
+        val transplantDate = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 5, 12, 0, 0)
+        }.timeInMillis
+        val cycle = CropProductionCycle(
+            id = 81L,
+            plotId = 11L,
+            productionUnitId = 7L,
+            cropKey = "pepper",
+            cropName = "Pepper",
+            plantedAt = transplantDate,
+            cultivatedAreaSqm = 180.0
+        )
+        val tasks = CropCalendarTemplates.pepperTasks(cycle, "Pepper plot", activityId = 14L)
+        val offsets = tasks.map { ((it.dueDate - transplantDate) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 8, 14, 21, 42, 35, 42, 54, 63), offsets)
+        assertEquals(9, tasks.size)
+        assertTrue(tasks.all { it.cropProductionCycleId == 81L })
+        assertTrue(tasks.all { it.productionUnitId == 7L && it.activityId == 14L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.PEPPER_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Ghana MoFA pepper field calendar") })
+        assertTrue(tasks[7].notes.contains("10–14 days"))
+        assertTrue(tasks.last().notes.contains("weekly harvests"))
+    }
+
+    @Test fun pepperTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(
+            plotId = 1L,
+            cropKey = "tomato",
+            cropName = "Tomato",
+            plantedAt = 1L,
+            cultivatedAreaSqm = 100.0
+        )
+        try {
+            CropCalendarTemplates.pepperTasks(cycle, "Plot")
+            fail("A pepper template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("pepper only"))
+        }
+    }
+
 }
