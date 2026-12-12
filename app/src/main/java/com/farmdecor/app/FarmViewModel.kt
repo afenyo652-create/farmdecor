@@ -104,7 +104,14 @@ class FarmRepository(private val db: FarmDb) {
         dao.deleteGpsDraft()
     } }
     suspend fun deleteLandPlot(plot: LandPlot) = db.withTransaction {
-        dao.deleteLandPlot(plot)
+        val current = dao.landPlotOnce(plot.id) ?: throw IllegalArgumentException("This plot no longer exists.")
+        require(dao.cropProductionCyclesOnce().none { it.plotId == current.id }) {
+            "This plot has crop-production history. Complete or retain its crop cycles before deleting the plot."
+        }
+        // Boundary points are retained while the plot exists, but are removed together
+        // with an otherwise-unused plot so the RESTRICT relationship remains safe.
+        dao.deleteLandBoundaryPoints(current.id)
+        dao.deleteLandPlot(current)
     }
     val productionLogs = dao.productionLogs()
     val parties = dao.parties()
