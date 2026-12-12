@@ -151,6 +151,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                             )
                         }
 
+
+                        if (cycle.cropKey == "onion" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA onion bulb production") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.onionTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested onion calendar") }
+                            Text(
+                                "Use the cycle date as the date seedlings were transplanted into this field, not the nursery sowing date. Bulb maturity checks begin around 80–105 days after transplanting.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "pepper" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA pepper field calendar") }) {
                             OutlinedButton(
                                 onClick = {
