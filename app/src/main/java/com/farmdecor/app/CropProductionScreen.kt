@@ -63,6 +63,7 @@ fun CropProductionSection(vm: FarmViewModel) {
     val plots by vm.landPlots.collectAsStateWithLifecycle()
     val cycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val healthLinks by vm.cropHealthAssessmentLinks.collectAsStateWithLifecycle()
     val units by vm.units.collectAsStateWithLifecycle()
     var editingCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var pendingDelete by remember { mutableStateOf<CropProductionCycle?>(null) }
@@ -97,6 +98,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text("${plotNames[cycle.plotId] ?: "Plot unavailable"} · ${"%.2f".format(Locale.US, cycle.cultivatedAreaSqm)} m²", style = MaterialTheme.typography.bodySmall)
                         Text("Planted ${cropDateLabel(cycle.plantedAt)} · Planned harvest ${cropDateLabel(cycle.plannedHarvestAt)}", style = MaterialTheme.typography.bodySmall)
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        val linkedHealthChecks = healthLinks.count { it.cropProductionCycleId == cycle.id }
+                        Text(if (linkedHealthChecks == 0) "Plant health checks: none linked yet" else "Plant health checks: $linkedHealthChecks linked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
