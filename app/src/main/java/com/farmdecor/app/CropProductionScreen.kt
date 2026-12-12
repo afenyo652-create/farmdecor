@@ -92,6 +92,7 @@ fun CropProductionSection(vm: FarmViewModel) {
     var pendingDelete by remember { mutableStateOf<CropProductionCycle?>(null) }
     var taskCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var taskTitle by remember { mutableStateOf("") }
+    var taskNotes by remember { mutableStateOf("") }
     var taskDueAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var taskReminder by remember { mutableStateOf(true) }
     var taskDateOpen by remember { mutableStateOf(false) }
@@ -190,6 +191,22 @@ fun CropProductionSection(vm: FarmViewModel) {
                                                             color = MaterialTheme.colorScheme.secondary
                                                         )
                                                     }
+                                                    TextButton(
+                                                        onClick = {
+                                                            taskCycle = cycle
+                                                            taskTitle = "Follow up on ${cycle.cropName} health"
+                                                            taskNotes = buildString {
+                                                                append("Follow-up for plant health check recorded ")
+                                                                append(cropDateLabel(check.createdAt))
+                                                                result?.results?.firstOrNull()?.name?.let { append(". Possible condition noted: ").append(it) }
+                                                                append(". Review the saved assessment in Grow Assistant.")
+                                                            }
+                                                            taskDueAt = System.currentTimeMillis()
+                                                            taskReminder = true
+                                                            taskError = null
+                                                        },
+                                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                                    ) { Text("Schedule follow-up") }
                                                 }
                                             }
                                             HorizontalDivider()
@@ -268,7 +285,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
-                            TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
+                            TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskNotes = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
                         }
                         if (cycle.cropKey == "jute" && cycleTasks.none { it.notes.contains("Calendar template: PROTA jute repeated leaf harvest") }) {
@@ -535,7 +552,8 @@ fun CropProductionSection(vm: FarmViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${cycle.cropName} · ${cycle.varietyName.ifBlank { "No variety selected" }}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = taskTitle, onValueChange = { taskTitle = it }, label = { Text("Task or crop stage") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = taskTitle, onValueChange = { taskTitle = it.take(160) }, label = { Text("Task or crop stage") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = taskNotes, onValueChange = { taskNotes = it.take(1000) }, label = { Text("Notes (optional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
                     OutlinedButton(onClick = { taskDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Due date: ${cropDateLabel(taskDueAt)}")
                     }
@@ -556,7 +574,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                             dueDate = taskDueAt,
                             activityId = linkedUnit?.activityId,
                             productionUnitId = linkedUnit?.id,
-                            notes = "Crop: ${cycle.cropName} · Plot: ${plotNames[cycle.plotId] ?: "Farm plot"}",
+                            notes = listOf("Crop: ${cycle.cropName} · Plot: ${plotNames[cycle.plotId] ?: "Farm plot"}", taskNotes.trim()).filter { it.isNotBlank() }.joinToString("\n"),
                             reminderEnabled = taskReminder,
                             cropProductionCycleId = cycle.id
                         ),
