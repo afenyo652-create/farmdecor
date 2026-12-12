@@ -356,6 +356,21 @@ class FarmRepository(private val db: FarmDb) {
         if (t != null && count > 0.0 && count.isFinite()) dao.insertRecord(FarmRecord(batchId = bid, kind = t.kind, templateId = t.id, label = t.label,
             amountPesewas = 0, quantity = count, unit = t.unit, note = "Starting count", date = System.currentTimeMillis()))
     }
+    /** Completes first-run setup atomically so the farm type is saved before the app enters its main UI. */
+    suspend fun completeOnboarding(name: String, type: ActivityType, count: Double, farmType: FarmType) = db.withTransaction {
+        require(farmType != FarmType.UNSPECIFIED) { "Choose a farm type." }
+        val cleanName = name.trim()
+        require(cleanName.isNotBlank()) { "Activity name is required" }
+        val id = dao.insertActivity(FarmActivity(name = cleanName, type = type))
+        val batchId = dao.insertBatch(Batch(activityId = id, name = defaultBatchName(type), startDate = System.currentTimeMillis()))
+        val stockTemplate = templatesFor(type).firstOrNull { it.effect == StockEffect.ADD }
+        if (stockTemplate != null && count > 0.0 && count.isFinite()) {
+            dao.insertRecord(FarmRecord(batchId = batchId, kind = stockTemplate.kind, templateId = stockTemplate.id, label = stockTemplate.label,
+                amountPesewas = 0, quantity = count, unit = stockTemplate.unit, note = "Starting count", date = System.currentTimeMillis()))
+        }
+        val profile = dao.farmProfileOnce() ?: FarmProfile()
+        dao.saveFarmProfile(profile.copy(farmType = farmType.name))
+    }
     /** Adds a confirmed Grow Assistant identification to the existing Crops/Garden model in one transaction. */
     suspend fun addIdentifiedPlantToFarm(plantName: String, existingActivityId: Long?, newActivityType: ActivityType) = db.withTransaction {
         val cleanName = plantName.trim()
@@ -794,7 +809,14 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun updateProductionLog(log: ProductionLog) = viewModelScope.launch { repo.updateProductionLog(log) }
     fun deleteProductionLog(log: ProductionLog) = viewModelScope.launch { repo.deleteProductionLog(log) }
     fun saveProfile(p: FarmProfile) = viewModelScope.launch { repo.saveProfile(p) }
-    fun saveFarmType(type: FarmType) = viewModelScope.launch { repo.saveFarmType(type) }
+    fun saveFarmType(type: FarmType, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveFarmType(type) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save the farm type.") }
+    }
+    fun completeOnboarding(name: String, type: ActivityType, count: Double, farmType: FarmType, onDone: () -> Unit, onError: (String) -> Unit) = viewModelScope.launch {
+        runCatching { repo.completeOnboarding(name, type, count, farmType) }
+            .onSuccess { onDone() }
+            .onFailure { onError(it.message ?: "Could not complete farm setup.") }
+    }
     fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
     fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
