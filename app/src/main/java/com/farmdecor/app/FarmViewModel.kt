@@ -62,7 +62,7 @@ class FarmRepository(private val db: FarmDb) {
         }
     }
     val cropHarvestRecords = dao.cropHarvestRecordsAll()
-    suspend fun addCropHarvestRecord(record: CropHarvestRecord) = db.withTransaction {
+    private suspend fun validateCropHarvestRecord(record: CropHarvestRecord): CropProductionCycle {
         val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
             ?: throw IllegalArgumentException("This crop cycle no longer exists.")
         require(record.harvestedAt >= cycle.plantedAt) { "Harvest date cannot be before the planting date." }
@@ -70,10 +70,25 @@ class FarmRepository(private val db: FarmDb) {
         require(record.lossQuantity.isFinite() && record.lossQuantity >= 0.0 && record.lossQuantity <= record.quantity) { "Loss quantity must be between zero and the harvested quantity." }
         require(record.unit in listOf("kg", "g", "bag", "crate", "basket", "bunch", "pieces")) { "Choose a supported harvest unit." }
         require(record.qualityGrade.length <= 80 && record.storageNotes.length <= 500 && record.notes.length <= 2000)
+        return cycle
+    }
+    private suspend fun refreshCycleFirstHarvest(cycleId: Long) {
+        val cycle = dao.cropProductionCycleOnce(cycleId) ?: return
+        val firstHarvest = dao.cropHarvestRecordsOnce(cycleId).minOfOrNull { it.harvestedAt }
+        dao.updateCropProductionCycle(cycle.copy(actualHarvestAt = firstHarvest, updatedAt = System.currentTimeMillis()))
+    }
+    suspend fun addCropHarvestRecord(record: CropHarvestRecord) = db.withTransaction {
+        validateCropHarvestRecord(record)
         dao.insertCropHarvestRecord(record.copy(qualityGrade = record.qualityGrade.trim(), storageNotes = record.storageNotes.trim(), notes = record.notes.trim()))
-        if (cycle.actualHarvestAt == null || record.harvestedAt < cycle.actualHarvestAt) {
-            dao.updateCropProductionCycle(cycle.copy(actualHarvestAt = record.harvestedAt, updatedAt = System.currentTimeMillis()))
-        }
+        refreshCycleFirstHarvest(record.cropProductionCycleId)
+    }
+    suspend fun updateCropHarvestRecord(record: CropHarvestRecord) = db.withTransaction {
+        require(record.id > 0L) { "This harvest record cannot be updated." }
+        dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == record.id }
+            ?: throw IllegalArgumentException("This harvest record no longer exists.")
+        validateCropHarvestRecord(record)
+        dao.updateCropHarvestRecord(record.copy(qualityGrade = record.qualityGrade.trim(), storageNotes = record.storageNotes.trim(), notes = record.notes.trim()))
+        refreshCycleFirstHarvest(record.cropProductionCycleId)
     }
     suspend fun deleteCropHarvestRecord(recordId: Long) = db.withTransaction {
         val record = dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == recordId }
@@ -704,6 +719,9 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val cropHarvestRecords = repo.cropHarvestRecords.state()
     fun addCropHarvestRecord(record: CropHarvestRecord, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.addCropHarvestRecord(record) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this harvest record.") }
+    }
+    fun updateCropHarvestRecord(record: CropHarvestRecord, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.updateCropHarvestRecord(record) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not update this harvest record.") }
     }
     fun deleteCropHarvestRecord(recordId: Long, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.deleteCropHarvestRecord(recordId) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not delete this harvest record.") }
