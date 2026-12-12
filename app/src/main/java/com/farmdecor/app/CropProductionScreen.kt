@@ -72,6 +72,7 @@ fun CropProductionSection(vm: FarmViewModel) {
     var taskReminder by remember { mutableStateOf(true) }
     var taskDateOpen by remember { mutableStateOf(false) }
     var taskError by remember { mutableStateOf<String?>(null) }
+    var riceMethodCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val plotNames = remember(plots) { plots.associate { it.id to it.name } }
@@ -131,6 +132,17 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Generate suggested maize calendar") }
                         }
+                        if (cycle.cropKey == "rice" && cycleTasks.none { it.notes.contains("Calendar template: Ghana rice") }) {
+                            OutlinedButton(
+                                onClick = { riceMethodCycle = cycle },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested rice calendar") }
+                            Text(
+                                "Choose direct seeding or transplanting. For transplanting, the cycle date must be the date seedlings enter this field, not the nursery sowing date.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycleTasks.isNotEmpty()) {
                             Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             cycleTasks.forEach { task ->
@@ -151,6 +163,41 @@ fun CropProductionSection(vm: FarmViewModel) {
         }
     }
 
+
+    riceMethodCycle?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { riceMethodCycle = null },
+            title = { Text("How was this rice field established?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose the method used for this crop cycle. The dates and tasks differ by method.")
+                    Text("Direct seeding: use the date seed was sown in the field.")
+                    Text("Transplanting: use the date seedlings were moved from the nursery into this field.")
+                }
+            },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                        vm.addTasks(
+                            CropCalendarTemplates.riceTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId, CropCalendarTemplates.RiceEstablishment.DIRECT_SEEDING),
+                            onError = { error = it }
+                        )
+                        riceMethodCycle = null
+                    }) { Text("Direct seeding") }
+                    TextButton(onClick = {
+                        val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                        vm.addTasks(
+                            CropCalendarTemplates.riceTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId, CropCalendarTemplates.RiceEstablishment.TRANSPLANTING),
+                            onError = { error = it }
+                        )
+                        riceMethodCycle = null
+                    }) { Text("Transplanting") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { riceMethodCycle = null }) { Text("Cancel") } }
+        )
+    }
 
     pendingDelete?.let { cycle ->
         AlertDialog(
