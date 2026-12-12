@@ -52,7 +52,16 @@ class FullBackupCropRestoreTest {
                 batches = emptyList(),
                 records = emptyList(),
                 units = emptyList(),
-                tasks = emptyList(),
+                tasks = listOf(
+                    FarmTask(
+                        id = 1L,
+                        title = "Inspect restored rice",
+                        category = "Crop care",
+                        dueDate = 7000L,
+                        cropProductionCycleId = 1L,
+                        notes = "Offline calendar task"
+                    )
+                ),
                 inventory = emptyList(),
                 movements = emptyList(),
                 landPlots = listOf(
@@ -114,6 +123,10 @@ class FullBackupCropRestoreTest {
             assertEquals("restored-health-check", restoredLink.assessmentId)
             assertEquals(restoredCycle.id, restoredLink.cropProductionCycleId)
 
+            val restoredTask = dao.tasksOnce().single { it.title == "Inspect restored rice" }
+            assertEquals(restoredCycle.id, restoredTask.cropProductionCycleId)
+            assertEquals("Offline calendar task", restoredTask.notes)
+
             val restoredHarvest = dao.cropHarvestRecordsAllOnce().single { it.cropProductionCycleId == restoredCycle.id }
             assertEquals(25.5, restoredHarvest.quantity, 0.001)
             assertEquals(1.5, restoredHarvest.lossQuantity, 0.001)
@@ -127,6 +140,7 @@ class FullBackupCropRestoreTest {
             assertEquals(2, dao.cropProductionCyclesOnce().size)
             assertEquals(2, dao.cropHarvestRecordsAllOnce().size)
             assertEquals(1, dao.cropHealthAssessmentLinksOnce().size)
+            assertEquals(1, dao.tasksOnce().count { it.title == "Inspect restored rice" })
         } finally {
             db.close()
         }
