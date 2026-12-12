@@ -45,6 +45,16 @@ class FullBackupCropRestoreTest {
                     quantity = 5.0
                 )
             )
+            // This general task has the same title/date as the imported crop task.
+            // The restore must retain both because only one is linked to a crop cycle.
+            dao.insertTask(
+                FarmTask(
+                    title = "Inspect restored rice",
+                    category = "General",
+                    dueDate = 7000L,
+                    notes = "Existing unlinked task"
+                )
+            )
 
             val backup = createFullBackup(
                 profile = FarmProfile(farmName = "Restored farm", farmType = FarmType.HOME_BASED.name),
@@ -105,7 +115,7 @@ class FullBackupCropRestoreTest {
 
             val repository = FarmRepository(db)
             val firstImport = repository.importFullBackup(backup)
-            assertEquals(5, firstImport.first)
+            assertEquals(6, firstImport.first)
             assertEquals(0, firstImport.second)
 
             val restoredProfile = dao.farmProfileOnce()
@@ -123,9 +133,12 @@ class FullBackupCropRestoreTest {
             assertEquals("restored-health-check", restoredLink.assessmentId)
             assertEquals(restoredCycle.id, restoredLink.cropProductionCycleId)
 
-            val restoredTask = dao.tasksOnce().single { it.title == "Inspect restored rice" }
+            val sameTitleTasks = dao.tasksOnce().filter { it.title == "Inspect restored rice" }
+            assertEquals(2, sameTitleTasks.size)
+            val restoredTask = sameTitleTasks.single { it.cropProductionCycleId != null }
             assertEquals(restoredCycle.id, restoredTask.cropProductionCycleId)
             assertEquals("Offline calendar task", restoredTask.notes)
+            assertTrue(sameTitleTasks.any { it.cropProductionCycleId == null && it.notes == "Existing unlinked task" })
 
             val restoredHarvest = dao.cropHarvestRecordsAllOnce().single { it.cropProductionCycleId == restoredCycle.id }
             assertEquals(25.5, restoredHarvest.quantity, 0.001)
@@ -140,7 +153,7 @@ class FullBackupCropRestoreTest {
             assertEquals(2, dao.cropProductionCyclesOnce().size)
             assertEquals(2, dao.cropHarvestRecordsAllOnce().size)
             assertEquals(1, dao.cropHealthAssessmentLinksOnce().size)
-            assertEquals(1, dao.tasksOnce().count { it.title == "Inspect restored rice" })
+            assertEquals(2, dao.tasksOnce().count { it.title == "Inspect restored rice" })
         } finally {
             db.close()
         }
