@@ -419,6 +419,42 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (cycle.cropKey == "okra" && cycleTasks.none { it.notes.contains("Calendar template: Ghana okra sowing and repeated pod harvest checks") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.okraTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested okra calendar") }
+                            Text("Use the cycle date as the field sowing date. First harvest is commonly checked from 8–10 weeks after sowing; keep picking regularly while plants produce.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (cycle.cropKey == "garden_egg" && cycleTasks.none { it.notes.contains("Calendar template: Ghana garden egg transplant and harvest checks") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.gardenEggTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested garden egg calendar") }
+                            Text("Use the cycle date as the field transplanting date, not nursery sowing. Ghana sources give a first-harvest window of roughly 60–90 days after transplanting.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (cycle.cropKey == "groundnut" && cycleTasks.none { it.notes.contains("Calendar template: Ghana groundnut field management and maturity checks") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.groundnutTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested groundnut calendar") }
+                            Text("Use the field sowing date. Maturity varies by variety (about 90–120 days in the Northern Ghana guide); inspect sample pods before harvesting.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (cycle.cropKey == "yam" && cycleTasks.none { it.notes.contains("Calendar template: Ghana yam field and maturity checks") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.yamTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested yam calendar") }
+                            Text("Use the date yam setts were planted. Maturity varies widely by yam type, location and season; later reminders are inspections, not fixed harvest dates.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (cycle.cropKey == "cocoyam" && cycleTasks.none { it.notes.contains("Calendar template: Ghana cocoyam field and maturity checks") }) {
+                            OutlinedButton(onClick = {
+                                val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                vm.addTasks(CropCalendarTemplates.cocoyamTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId), onError = { error = it })
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Generate suggested cocoyam calendar") }
+                            Text("Use the date corms, cormels or corm sections were planted. Ghana guidance gives about nine months, with some crops left up to 12 months; use the reminders to inspect maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
                         if (cycleTasks.isNotEmpty()) {
                             Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             cycleTasks.forEach { task ->
