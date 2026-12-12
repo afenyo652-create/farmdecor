@@ -17,6 +17,7 @@ class FarmRepository(private val db: FarmDb) {
     private val dao = db.dao()
     private val gpsDraftWriteMutex = Mutex()
     val landPlots = dao.landPlots()
+    val cropProductionCycles = dao.cropProductionCycles()
     suspend fun saveLandPlot(plot: LandPlot) = db.withTransaction {
         require(plot.name.isNotBlank()) { "Enter a name for this plot." }
         require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
@@ -31,6 +32,30 @@ class FarmRepository(private val db: FarmDb) {
             dao.updateLandPlot(plot.copy(name = plot.name.trim(), updatedAt = now))
         }
     }
+    suspend fun saveCropProductionCycle(cycle: CropProductionCycle) = db.withTransaction {
+        val crop = CropCatalogue.crops.firstOrNull { it.key == cycle.cropKey }
+            ?: throw IllegalArgumentException("Choose a crop from the catalogue.")
+        require(cycle.cropName == crop.name) { "The selected crop details are invalid." }
+        require(cycle.varietyName.length <= 120 && cycle.seedSource.length <= 160 && cycle.notes.length <= 2000)
+        require(cycle.plantedAt > 0L && (cycle.plannedHarvestAt == null || cycle.plannedHarvestAt > cycle.plantedAt))
+        require(cycle.cultivatedAreaSqm.isFinite() && cycle.cultivatedAreaSqm > 0.0)
+        require(cycle.targetYield == null || (cycle.targetYield.isFinite() && cycle.targetYield > 0.0))
+        require(cycle.status in listOf("PLANNED", "ACTIVE", "COMPLETED", "ABANDONED"))
+        val plot = dao.landPlotOnce(cycle.plotId) ?: throw IllegalArgumentException("The selected plot no longer exists.")
+        require(cycle.cultivatedAreaSqm <= plot.areaSquareMetres + 0.01) { "Cultivated area cannot exceed the measured plot area." }
+        if (cycle.productionUnitId != null) require(dao.unitsOnce().any { it.id == cycle.productionUnitId }) { "The linked production unit no longer exists." }
+        val now = System.currentTimeMillis()
+        if (cycle.id == 0L) dao.insertCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
+        else {
+            require(dao.cropProductionCycleOnce(cycle.id) != null) { "This crop cycle no longer exists." }
+            dao.updateCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
+        }
+    }
+    suspend fun deleteCropProductionCycle(cycle: CropProductionCycle) = db.withTransaction {
+        require(dao.cropProductionCycleOnce(cycle.id) != null) { "This crop cycle no longer exists." }
+        dao.deleteCropProductionCycle(cycle)
+    }
+
     suspend fun loadGpsDraft(): Pair<GpsMeasurementDraft, List<GeoPoint>>? = gpsDraftWriteMutex.withLock {
         db.withTransaction {
             val draft = dao.gpsDraftOnce() ?: return@withTransaction null
@@ -527,6 +552,7 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     private fun <T> kotlinx.coroutines.flow.Flow<List<T>>.state() = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val productionLogs = repo.productionLogs.state()
     val landPlots = repo.landPlots.state()
+    val cropProductionCycles = repo.cropProductionCycles.state()
     val parties = repo.parties.state()
     val financeEntries = repo.financeEntries.state()
     val budgets = repo.budgets.state()
