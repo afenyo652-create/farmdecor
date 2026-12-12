@@ -56,6 +56,7 @@ private fun cropPickerMillisToStoredDate(timestamp: Long): Long {
     }.timeInMillis
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CropProductionSection(vm: FarmViewModel) {
     val plots by vm.landPlots.collectAsStateWithLifecycle()
