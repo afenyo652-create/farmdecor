@@ -12,6 +12,67 @@ object CropCalendarTemplates {
     const val MAIZE_SOURCE = "https://mofa.gov.gh/site/images/pdf/production_guides/GUIDE_TO_MAIZE_PRODUCTION.pdf"
     private const val SOURCE_LABEL = "Source: Ghana Ministry of Food and Agriculture, Maize Production Guide (2020)."
 
+
+    const val JUTE_SOURCE = "https://plantuse.plantnet.org/en/Corchorus_olitorius_%28PROTA%29"
+    private const val JUTE_SOURCE_LABEL = "Source: PROTA, Corchorus olitorius (jute mallow) production and harvesting guidance."
+
+    /**
+     * Repeated-leaf-harvest calendar for transplanted jute.
+     * The crop cycle planting date must be the field transplanting date, not nursery sowing.
+     * PROTA gives first cutting 4–6 weeks after transplanting, then every 2–3 weeks,
+     * with 2–8 cuttings depending on crop performance.
+     */
+    fun juteTasks(
+        cycle: CropProductionCycle,
+        plotName: String,
+        activityId: Long? = null
+    ): List<FarmTask> {
+        require(cycle.cropKey == "jute") { "This calendar is currently available for jute only." }
+        require(cycle.plantedAt > 0L) { "Set the field planting or transplanting date before creating the crop calendar." }
+
+        fun dueAt(daysAfterTransplanting: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = cycle.plantedAt
+                add(Calendar.DAY_OF_YEAR, daysAfterTransplanting)
+            }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Jute · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$JUTE_SOURCE_LABEL\\n$JUTE_SOURCE\\nCalendar template: PROTA jute repeated leaf harvest"
+                .take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return buildList {
+            add(task(
+                "Check jute establishment",
+                7,
+                "About one week after field transplanting; inspect rather than assume establishment.",
+                "Check seedling survival, soil moisture and gaps. Replace failed seedlings where practical. Keep the bed adequately moist and well drained."
+            ))
+            add(task(
+                "First jute leaf harvest",
+                42,
+                "Start checking from 4 weeks; the first cutting is commonly 4–6 weeks after transplanting.",
+                "Harvest shoots about 20–30 cm long, cutting around 10–20 cm above ground so side shoots can regrow. Record the actual harvest date and quantity. If plants are not ready, postpone this task."
+            ))
+            for (cut in 2..8) {
+                val day = 42 + (cut - 1) * 14
+                add(task(
+                    "Jute leaf harvest $cut",
+                    day,
+                    "Suggested follow-up check every 2 weeks after the first cutting; PROTA gives a 2–3 week interval.",
+                    "Check regrowth and harvest only when shoots are suitable. The number of cuttings depends on crop vigour, variety, water, fertility and pest pressure; skip later cuttings if the stand is no longer productive. Record actual quantity."
+                ))
+            }
+        }
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
