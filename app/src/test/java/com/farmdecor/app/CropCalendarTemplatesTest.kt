@@ -368,6 +368,31 @@ class CropCalendarTemplatesTest {
         assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.GARDEN_EGG_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.GARDEN_EGG_EDUCATION_SOURCE) })
     }
 
+    @Test fun cowpeaCalendarUsesGhanaVarietySensitiveMaturityChecksAndKeepsLinks() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 106L, plotId = 1L, productionUnitId = 2L, cropKey = "beans", cropName = "Beans", varietyName = "Apaagbala", plantedAt = planted, cultivatedAreaSqm = 50.0)
+        val tasks = CropCalendarTemplates.cowpeaTasks(cycle, "Plot", 3L)
+        assertEquals(listOf(7, 14, 21, 35, 45, 60, 67, 75), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertTrue(tasks.all { it.cropProductionCycleId == 106L && it.productionUnitId == 2L && it.activityId == 3L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.COWPEA_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.COWPEA_SARI_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("black-eyed peas") })
+        assertTrue(tasks[6].notes.contains("64–67 days"))
+    }
+
+    @Test fun cowpeaTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(plotId = 1L, cropKey = "rice", cropName = "Rice", plantedAt = 1L, cultivatedAreaSqm = 100.0)
+        try {
+            CropCalendarTemplates.cowpeaTasks(cycle, "Plot")
+            fail("The cowpea calendar must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) { assertTrue(expected.message.orEmpty().contains("cowpea only")) }
+    }
+
+    @Test fun beansCatalogueEntryRepresentsBlackEyedPeasCowpea() {
+        val beans = CropCatalogue.crops.firstOrNull { it.key == "beans" }
+        assertNotNull(beans)
+        assertEquals("Beans", beans?.name)
+    }
+
     @Test fun groundnutCalendarUsesVarietySensitiveMaturityInspections() {
         val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
         val cycle = CropProductionCycle(id = 103L, plotId = 1L, cropKey = "groundnut", cropName = "Groundnut", varietyName = "SARINUT 2", plantedAt = planted, cultivatedAreaSqm = 50.0)
