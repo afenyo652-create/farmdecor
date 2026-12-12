@@ -671,7 +671,11 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun addUnit(u: ProductionUnit) = viewModelScope.launch { repo.addUnit(u) }
     fun updateUnit(u: ProductionUnit) = viewModelScope.launch { repo.updateUnit(u) }
     fun deleteUnit(u: ProductionUnit) = viewModelScope.launch { repo.deleteUnit(u) }
-    fun addTask(t: FarmTask) = viewModelScope.launch { repo.addTask(t); refreshTaskReminders(getApplication()) }
+    fun addTask(t: FarmTask, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.addTask(t); refreshTaskReminders(getApplication()) }
+            .onSuccess { onDone() }
+            .onFailure { onError(it.message ?: "Could not schedule this farm task.") }
+    }
     fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
     fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); if (completed) cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
