@@ -75,6 +75,8 @@ fun CropProductionSection(vm: FarmViewModel) {
     val savedHealthChecks by growHealthDao.observeHistory(500).collectAsStateWithLifecycle(initialValue = emptyList())
     var expandedHealthCycleId by remember { mutableStateOf<Long?>(null) }
     var harvestCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var editingHarvest by remember { mutableStateOf<CropHarvestRecord?>(null) }
+    var pendingHarvestDelete by remember { mutableStateOf<CropHarvestRecord?>(null) }
     var harvestQuantity by remember { mutableStateOf("") }
     var harvestLoss by remember { mutableStateOf("0") }
     var harvestUnit by remember { mutableStateOf("kg") }
@@ -225,16 +227,33 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 }
                             }
                             cycleHarvests.take(3).forEach { harvest ->
-                                Text(
-                                    "${cropDateLabel(harvest.harvestedAt)} · ${"%.2f".format(Locale.US, harvest.quantity)} ${harvest.unit}" +
-                                        if (harvest.lossQuantity > 0.0) " · Loss: ${"%.2f".format(Locale.US, harvest.lossQuantity)} ${harvest.unit}" else "",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "${cropDateLabel(harvest.harvestedAt)} · ${"%.2f".format(Locale.US, harvest.quantity)} ${harvest.unit}" +
+                                            if (harvest.lossQuantity > 0.0) " · Loss: ${"%.2f".format(Locale.US, harvest.lossQuantity)} ${harvest.unit}" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = {
+                                        editingHarvest = harvest
+                                        harvestCycle = cycle
+                                        harvestQuantity = harvest.quantity.toString()
+                                        harvestLoss = harvest.lossQuantity.toString()
+                                        harvestUnit = harvest.unit
+                                        harvestQuality = harvest.qualityGrade
+                                        harvestStorage = harvest.storageNotes
+                                        harvestNotes = harvest.notes
+                                        harvestDate = harvest.harvestedAt
+                                        harvestError = null
+                                    }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Edit") }
+                                    TextButton(onClick = { pendingHarvestDelete = harvest }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Delete") }
+                                }
                             }
                         } else {
                             Text("No harvests recorded yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         }
                         TextButton(onClick = {
+                            editingHarvest = null
                             harvestCycle = cycle
                             harvestQuantity = ""
                             harvestLoss = "0"
@@ -524,10 +543,27 @@ fun CropProductionSection(vm: FarmViewModel) {
         }
     }
 
+    pendingHarvestDelete?.let { record ->
+        AlertDialog(
+            onDismissRequest = { pendingHarvestDelete = null },
+            title = { Text("Delete harvest record?") },
+            text = { Text("This removes the recorded harvest entry. Harvest totals and the first-harvest date will be recalculated.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteCropHarvestRecord(record.id,
+                        onDone = { pendingHarvestDelete = null },
+                        onError = { harvestError = it; pendingHarvestDelete = null }
+                    )
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingHarvestDelete = null }) { Text("Cancel") } }
+        )
+    }
+
     harvestCycle?.let { cycle ->
         AlertDialog(
             onDismissRequest = { harvestCycle = null; harvestError = null },
-            title = { Text("Record harvest · ${cycle.cropName}") },
+            title = { Text(if (editingHarvest == null) "Record harvest · ${cycle.cropName}" else "Edit harvest · ${cycle.cropName}") },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
@@ -556,22 +592,22 @@ fun CropProductionSection(vm: FarmViewModel) {
                         harvestQuality.length <= 80 && harvestStorage.length <= 500 && harvestNotes.length <= 2000 &&
                         harvestDate >= cycle.plantedAt,
                     onClick = {
-                        vm.addCropHarvestRecord(
-                            CropHarvestRecord(
-                                cropProductionCycleId = cycle.id,
-                                harvestedAt = harvestDate,
-                                quantity = quantity!!,
-                                unit = harvestUnit.trim(),
-                                lossQuantity = loss!!,
-                                qualityGrade = harvestQuality.trim(),
-                                storageNotes = harvestStorage.trim(),
-                                notes = harvestNotes.trim()
-                            ),
-                            onDone = { harvestCycle = null; harvestError = null },
-                            onError = { harvestError = it }
+                        val record = (editingHarvest ?: CropHarvestRecord(cropProductionCycleId = cycle.id, harvestedAt = harvestDate, quantity = quantity!!)).copy(
+                            cropProductionCycleId = cycle.id,
+                            harvestedAt = harvestDate,
+                            quantity = quantity!!,
+                            unit = harvestUnit.trim(),
+                            lossQuantity = loss!!,
+                            qualityGrade = harvestQuality.trim(),
+                            storageNotes = harvestStorage.trim(),
+                            notes = harvestNotes.trim()
                         )
+                        val done = { harvestCycle = null; editingHarvest = null; harvestError = null }
+                        val failed: (String) -> Unit = { harvestError = it }
+                        if (editingHarvest == null) vm.addCropHarvestRecord(record, onDone = done, onError = failed)
+                        else vm.updateCropHarvestRecord(record, onDone = done, onError = failed)
                     }
-                ) { Text("Save harvest") }
+                ) { Text(if (editingHarvest == null) "Save harvest" else "Save changes") }
             },
             dismissButton = { TextButton(onClick = { harvestCycle = null; harvestError = null }) { Text("Cancel") } }
         )
