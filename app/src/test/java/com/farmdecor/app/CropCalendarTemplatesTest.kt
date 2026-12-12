@@ -285,4 +285,33 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun plantainCalendarUsesGhanaMaintenanceAndVarietyDependentHarvestChecks() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 111L, plotId = 14L, productionUnitId = 10L, cropKey = "plantain", cropName = "Plantain", varietyName = "Apem", plantedAt = planted, cultivatedAreaSqm = 700.0)
+        val tasks = CropCalendarTemplates.plantainTasks(cycle, "Plantain plot", activityId = 17L)
+        val offsets = tasks.map { ((it.dueDate - planted) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 28, 60, 84, 168, 270, 365, 450, 540), offsets)
+        assertEquals(9, tasks.size)
+        assertTrue(tasks.all { it.cropProductionCycleId == 111L })
+        assertTrue(tasks.all { it.productionUnitId == 10L && it.activityId == 17L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.PLANTAIN_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.PLANTAIN_MANAGEMENT_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.PLANTAIN_RESEARCH_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Apem") })
+        assertTrue(tasks[1].notes.contains("first four weeks"))
+        assertTrue(tasks[6].notes.contains("12–18 month"))
+        assertTrue(tasks.last().notes.contains("full, rounded fingers"))
+    }
+
+    @Test fun plantainTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(plotId = 1L, cropKey = "maize", cropName = "Maize", plantedAt = 1L, cultivatedAreaSqm = 100.0)
+        try {
+            CropCalendarTemplates.plantainTasks(cycle, "Plot")
+            fail("A plantain template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("plantain only"))
+        }
+    }
+
 }
