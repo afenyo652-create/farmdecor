@@ -12,6 +12,22 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class CropHealthLinkMigrationTest {
     @Test
+    fun fullBackupV4PreservesAssessmentToCycleAssociation() {
+        val backup = createFullBackup(
+            profile = null,
+            activities = emptyList(), batches = emptyList(), records = emptyList(),
+            units = emptyList(), tasks = emptyList(), inventory = emptyList(), movements = emptyList(),
+            cropHealthAssessmentLinks = listOf(CropHealthAssessmentLink("health-check-2", 44L, 5678L))
+        )
+        val root = org.json.JSONObject(backup)
+        assertEquals(4, root.getInt("schemaVersion"))
+        val link = root.getJSONArray("cropHealthAssessmentLinks").getJSONObject(0)
+        assertEquals("health-check-2", link.getString("assessmentId"))
+        assertEquals(44L, link.getLong("cropProductionCycleId"))
+        assertEquals(5678L, link.getLong("linkedAt"))
+    }
+
+    @Test
     fun migration17To18CreatesAssessmentLinksAndKeepsThemWhenCycleIsDeleted() {
         val context = RuntimeEnvironment.getApplication()
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
