@@ -392,10 +392,10 @@ class CropCalendarTemplatesTest {
         val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
         val cycle = CropProductionCycle(id = 105L, plotId = 1L, cropKey = "cocoyam", cropName = "Cocoyam", plantedAt = planted, cultivatedAreaSqm = 50.0)
         val tasks = CropCalendarTemplates.cocoyamTasks(cycle, "Plot")
-        assertEquals(listOf(7, 30, 60, 90, 180, 270, 300, 365), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
+        assertEquals(listOf(7, 30, 60, 90, 180, 270, 300, 365, 450), tasks.map { ((it.dueDate - planted) / 86400000L).toInt() })
         assertTrue(tasks.all { it.cropProductionCycleId == 105L })
         assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.COCOYAM_GHANA_SOURCE) && it.notes.contains(CropCalendarTemplates.COCOYAM_CSIR_SOURCE) })
-        assertTrue(tasks.last().notes.contains("up to 12 months"))
+        assertTrue(tasks.last().notes.contains("12–15 months"))
     }
 
 }
