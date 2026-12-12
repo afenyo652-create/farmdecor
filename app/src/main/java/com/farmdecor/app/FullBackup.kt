@@ -13,7 +13,7 @@ fun createFullBackup(
     landPlots: List<LandPlot> = emptyList(), landBoundaryPoints: List<LandBoundaryPoint> = emptyList(),
     cropProductionCycles: List<CropProductionCycle> = emptyList()
 ): String {
-    val root = JSONObject().put("format", "farmdecor-full-backup").put("schemaVersion", 1)
+    val root = JSONObject().put("format", "farmdecor-full-backup").put("schemaVersion", 2)
     profile?.let { root.put("profile", JSONObject().put("farmName", it.farmName).put("ownerName", it.ownerName).put("location", it.location).put("description", it.description).put("currencyCode", it.currencyCode)) }
     fun arr(values: List<JSONObject>) = JSONArray().apply { values.forEach { put(it) } }
     root.put("activities", arr(activities.map { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name) }))
