@@ -39,10 +39,10 @@ import androidx.compose.ui.unit.sp
             }
             Button(onClick = {
                 vm.addActivityWithStock(name.trim(), type, countVal ?: 0.0)
-                vm.saveProfile(FarmProfile(farmType = farmType.name))
+                vm.saveFarmType(farmType)
                 onDone(if (farmType == FarmType.HOME_BASED) UiMode.HOME else UiMode.BUSINESS)
             }, modifier = Modifier.fillMaxWidth(), enabled = name.isNotBlank() && countOk) { Text(stringResource(R.string.onboarding_start)) }
-            TextButton(onClick = { vm.saveProfile(FarmProfile(farmType = FarmType.HOME_BASED.name)); onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
+            TextButton(onClick = { vm.saveFarmType(FarmType.HOME_BASED); onDone(UiMode.HOME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.onboarding_skip)) }
         }
     }
 }
