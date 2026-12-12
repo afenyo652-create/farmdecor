@@ -254,7 +254,7 @@ data class LandPlot(
 
 /** Retains original geographic points for future map/GPS measurement methods. */
 @Entity(
-    foreignKeys = [ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.CASCADE)],
+    foreignKeys = [ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.RESTRICT)],
     indices = [Index("plotId"), Index(value = ["plotId", "sequenceNumber"], unique = true)]
 )
 data class LandBoundaryPoint(
@@ -327,7 +327,7 @@ data class CropProductionCycle(
     @Insert suspend fun insertGpsDraftPoints(points: List<GpsDraftBoundaryPoint>)
     @Query("DELETE FROM GpsMeasurementDraft WHERE id = 1") suspend fun deleteGpsDraft()
     @Query("SELECT * FROM LandPlot ORDER BY updatedAt DESC, id DESC") fun landPlots(): Flow<List<LandPlot>>
-    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?\n    @Query("SELECT * FROM LandPlot") suspend fun landPlotsOnce(): List<LandPlot>?
+    @Query("SELECT * FROM LandPlot WHERE id = :plotId LIMIT 1") suspend fun landPlotOnce(plotId: Long): LandPlot?\n    @Query("SELECT * FROM LandPlot") suspend fun landPlotsOnce(): List<LandPlot>
     @Query("SELECT * FROM CropProductionCycle ORDER BY plantedAt DESC, id DESC") fun cropProductionCycles(): Flow<List<CropProductionCycle>>
     @Query("SELECT * FROM CropProductionCycle WHERE id = :cycleId LIMIT 1") suspend fun cropProductionCycleOnce(cycleId: Long): CropProductionCycle?\n    @Query("SELECT * FROM CropProductionCycle") suspend fun cropProductionCyclesOnce(): List<CropProductionCycle>
     @Insert suspend fun insertCropProductionCycle(cycle: CropProductionCycle): Long
@@ -560,7 +560,7 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
         db.execSQL("CREATE TABLE IF NOT EXISTS LandPlot (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, plotType TEXT NOT NULL, shapeType TEXT NOT NULL, measurementMethod TEXT NOT NULL, areaSquareMetres REAL NOT NULL, perimeterMetres REAL NOT NULL, lengthMetres REAL, widthMetres REAL, sideAMetres REAL, sideBMetres REAL, sideCMetres REAL, productionUnitId INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_productionUnitId ON LandPlot(productionUnitId)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_LandPlot_updatedAt ON LandPlot(updatedAt)")
-        db.execSQL("CREATE TABLE IF NOT EXISTS LandBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, plotId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(plotId) REFERENCES LandPlot(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS LandBoundaryPoint (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, plotId INTEGER NOT NULL, sequenceNumber INTEGER NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, accuracyMetres REAL, recordedAt INTEGER NOT NULL, FOREIGN KEY(plotId) REFERENCES LandPlot(id) ON UPDATE NO ACTION ON DELETE RESTRICT)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId ON LandBoundaryPoint(plotId)")
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_LandBoundaryPoint_plotId_sequenceNumber ON LandBoundaryPoint(plotId, sequenceNumber)")
     }
