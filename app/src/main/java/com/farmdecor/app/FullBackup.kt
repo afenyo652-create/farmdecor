@@ -11,9 +11,9 @@ fun createFullBackup(
     parties: List<TradingParty> = emptyList(), financeEntries: List<FinanceEntry> = emptyList(),
     budgets: List<FarmBudget> = emptyList(), marketPrices: List<MarketPrice> = emptyList(),
     landPlots: List<LandPlot> = emptyList(), landBoundaryPoints: List<LandBoundaryPoint> = emptyList(),
-    cropProductionCycles: List<CropProductionCycle> = emptyList()
+    cropProductionCycles: List<CropProductionCycle> = emptyList(), cropHealthAssessmentLinks: List<CropHealthAssessmentLink> = emptyList()
 ): String {
-    val root = JSONObject().put("format", "farmdecor-full-backup").put("schemaVersion", 3)
+    val root = JSONObject().put("format", "farmdecor-full-backup").put("schemaVersion", 4)
     profile?.let { root.put("profile", JSONObject().put("farmName", it.farmName).put("ownerName", it.ownerName).put("location", it.location).put("description", it.description).put("currencyCode", it.currencyCode)) }
     fun arr(values: List<JSONObject>) = JSONArray().apply { values.forEach { put(it) } }
     root.put("activities", arr(activities.map { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type.name) }))
@@ -33,6 +33,7 @@ fun createFullBackup(
     root.put("landPlots", arr(landPlots.map { JSONObject().put("id", it.id).put("name", it.name).put("description", it.description).put("plotType", it.plotType).put("shapeType", it.shapeType).put("measurementMethod", it.measurementMethod).put("areaSquareMetres", it.areaSquareMetres).put("perimeterMetres", it.perimeterMetres).put("lengthMetres", it.lengthMetres).put("widthMetres", it.widthMetres).put("sideAMetres", it.sideAMetres).put("sideBMetres", it.sideBMetres).put("sideCMetres", it.sideCMetres).put("productionUnitId", it.productionUnitId).put("createdAt", it.createdAt).put("updatedAt", it.updatedAt) }))
     root.put("landBoundaryPoints", arr(landBoundaryPoints.map { JSONObject().put("plotId", it.plotId).put("sequenceNumber", it.sequenceNumber).put("latitude", it.latitude).put("longitude", it.longitude).put("accuracyMetres", it.accuracyMetres).put("recordedAt", it.recordedAt) }))
     root.put("cropProductionCycles", arr(cropProductionCycles.map { JSONObject().put("id", it.id).put("plotId", it.plotId).put("productionUnitId", it.productionUnitId).put("cropKey", it.cropKey).put("cropName", it.cropName).put("varietyName", it.varietyName).put("plantedAt", it.plantedAt).put("plannedHarvestAt", it.plannedHarvestAt).put("actualHarvestAt", it.actualHarvestAt).put("cultivatedAreaSqm", it.cultivatedAreaSqm).put("targetYield", it.targetYield).put("targetYieldUnit", it.targetYieldUnit).put("seedSource", it.seedSource).put("status", it.status).put("notes", it.notes).put("createdAt", it.createdAt).put("updatedAt", it.updatedAt) }))
+    root.put("cropHealthAssessmentLinks", arr(cropHealthAssessmentLinks.map { JSONObject().put("assessmentId", it.assessmentId).put("cropProductionCycleId", it.cropProductionCycleId).put("linkedAt", it.linkedAt) }))
     return root.toString(2)
 }
 
