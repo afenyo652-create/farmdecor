@@ -124,6 +124,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text("${plotNames[cycle.plotId] ?: "Plot unavailable"} · ${"%.2f".format(Locale.US, cycle.cultivatedAreaSqm)} m²", style = MaterialTheme.typography.bodySmall)
                         Text("Planted ${cropDateLabel(cycle.plantedAt)} · Planned harvest ${cropDateLabel(cycle.plannedHarvestAt)}", style = MaterialTheme.typography.bodySmall)
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        val purposeLabel = CropProductionPurpose.entries.firstOrNull { it.name == cycle.productionPurpose }?.label ?: CropProductionPurpose.UNSPECIFIED.label
+                        Text("Production purpose: $purposeLabel", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         val cycleHealthLinks = healthLinks.filter { it.cropProductionCycleId == cycle.id }
                         val cycleHealthIds = cycleHealthLinks.mapTo(mutableSetOf()) { it.assessmentId }
                         val cycleHealthChecks = savedHealthChecks
