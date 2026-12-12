@@ -98,4 +98,36 @@ class CropCalendarTemplatesTest {
         }
     }
 
+
+    @Test fun riceDirectSeedingCalendarUsesItsOwnSourcedTimingAndLinks() {
+        val planted = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 61L, plotId = 9L, productionUnitId = 5L, cropKey = "rice", cropName = "Rice", plantedAt = planted, cultivatedAreaSqm = 300.0)
+        val tasks = CropCalendarTemplates.riceTasks(cycle, "Lowland", 12L, CropCalendarTemplates.RiceEstablishment.DIRECT_SEEDING)
+        val offsets = tasks.map { ((it.dueDate - planted) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 14, 18, 45), offsets)
+        assertTrue(tasks.all { it.cropProductionCycleId == 61L && it.productionUnitId == 5L && it.activityId == 12L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.RICE_SOURCE) && it.notes.contains(CropCalendarTemplates.RICE_4R_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Direct seeding") })
+    }
+
+    @Test fun riceTransplantingCalendarUsesTransplantDateAndDifferentTimings() {
+        val transplantDate = Calendar.getInstance().apply { clear(); set(2026, Calendar.JANUARY, 5, 12, 0, 0) }.timeInMillis
+        val cycle = CropProductionCycle(id = 62L, plotId = 9L, cropKey = "rice", cropName = "Rice", plantedAt = transplantDate, cultivatedAreaSqm = 300.0)
+        val tasks = CropCalendarTemplates.riceTasks(cycle, "Irrigated plot", method = CropCalendarTemplates.RiceEstablishment.TRANSPLANTING)
+        val offsets = tasks.map { ((it.dueDate - transplantDate) / (24L * 60L * 60L * 1000L)).toInt() }
+        assertEquals(listOf(7, 5, 18, 28), offsets)
+        assertTrue(tasks.all { it.notes.contains("Transplanting") })
+        assertTrue(tasks.all { it.cropProductionCycleId == 62L })
+    }
+
+    @Test fun riceTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(plotId = 1L, cropKey = "maize", cropName = "Maize", plantedAt = 1L, cultivatedAreaSqm = 100.0)
+        try {
+            CropCalendarTemplates.riceTasks(cycle, "Plot", method = CropCalendarTemplates.RiceEstablishment.DIRECT_SEEDING)
+            fail("A rice template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("rice only"))
+        }
+    }
+
 }
