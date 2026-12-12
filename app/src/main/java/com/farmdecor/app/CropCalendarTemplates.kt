@@ -210,6 +210,72 @@ object CropCalendarTemplates {
         )
     }
 
+
+    const val PEPPER_SOURCE = "https://mofa.gov.gh/site/images/pdf/production_guides/Pepper_Production.pdf"
+    private const val PEPPER_SOURCE_LABEL = "Source: Ghana Ministry of Food and Agriculture, Pepper Production Guide."
+
+    /**
+     * Pepper field calendar anchored to field transplanting, not nursery sowing.
+     * MoFA: first harvest 6–8 weeks after transplanting; second harvest 10–14 days later;
+     * subsequent harvests weekly. Picking may continue beyond six months where crop health allows.
+     */
+    fun pepperTasks(
+        cycle: CropProductionCycle,
+        plotName: String,
+        activityId: Long? = null
+    ): List<FarmTask> {
+        require(cycle.cropKey == "pepper") { "This calendar is currently available for pepper only." }
+        require(cycle.plantedAt > 0L) { "Set the field transplanting date before creating the pepper calendar." }
+
+        fun dueAt(days: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = cycle.plantedAt
+                add(Calendar.DAY_OF_YEAR, days)
+            }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Pepper · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$PEPPER_SOURCE_LABEL\\n$PEPPER_SOURCE\\nCalendar template: Ghana MoFA pepper field calendar"
+                .take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check pepper transplant establishment", 7,
+                "About one week after field transplanting.",
+                "Check seedling survival, wilting and gaps. Keep soil moisture adequate while seedlings establish and avoid waterlogging."),
+            task("Begin frequent pepper pest and disease scouting", 8,
+                "Start at seedling stage and continue frequent checks throughout the crop.",
+                "Inspect lower leaf surfaces, stems, shoots and growing points for aphids, curling, honeydew and other unusual symptoms. MoFA advises checking for aphids at least three times a week. Record symptoms and use Grow Assistant for assessment; do not spray solely because this reminder appears."),
+            task("Check pepper nutrition and crop growth", 14,
+                "Review crop growth around two weeks after transplanting.",
+                "Inspect plant vigour, leaf colour and field conditions. Use soil-test results and local extension advice to decide whether any nutrient application is needed. This reminder does not prescribe fertiliser type or rate."),
+            task("First pepper weed-control check", 21,
+                "MoFA recommends weeding 2–3 weeks after transplanting.",
+                "Remove weeds while avoiding root damage. Earth up around stems where appropriate and maintain drainage."),
+            task("Repeat pepper weed-control check", 42,
+                "Repeat about three weeks after the first weeding, or sooner if weed pressure requires it.",
+                "Inspect weed pressure and repeat timely control as needed. Mulching may help conserve moisture and suppress weeds."),
+            task("Check pepper staking and flowering", 35,
+                "Inspect plant support as growth and fruit load increase; check flowering as it develops.",
+                "Stake plants where needed to prevent lodging, especially when carrying heavy fruit. Maintain adequate moisture during flowering and fruit development."),
+            task("Begin checking pepper harvest readiness", 42,
+                "MoFA gives first harvest at about 6–8 weeks after transplanting.",
+                "Harvest red-ripe or green fruits according to market demand and variety. Check fruit maturity rather than relying only on this date. Record the actual harvest date and quantity."),
+            task("Second pepper harvest check", 54,
+                "The second picking is commonly 10–14 days after the first harvest.",
+                "Pick market-ready fruits carefully by snapping the stalk. Remove damaged or fallen fruit and record quantity and quality."),
+            task("Continue weekly pepper harvest checks", 63,
+                "After the second picking, MoFA recommends weekly harvests while the crop remains productive.",
+                "Inspect for market-ready fruits and harvest according to buyer preference. Continue weekly checks; yields may decline after about the 11th week, but harvest can continue beyond six months if crop health permits. Record each actual picking.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
