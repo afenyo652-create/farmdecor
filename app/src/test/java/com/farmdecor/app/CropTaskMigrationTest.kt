@@ -1,5 +1,7 @@
 package com.farmdecor
 
+import com.farmdecor.app.MIGRATION_16_17
+
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import org.junit.Assert.assertEquals
