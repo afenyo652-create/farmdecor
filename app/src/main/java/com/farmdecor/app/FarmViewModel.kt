@@ -329,7 +329,7 @@ class FarmRepository(private val db: FarmDb) {
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
         val backupVersion = root.optInt("schemaVersion", 1)
-        require(backupVersion in 1..2) { "Unsupported FarmDecor backup version" }
+        require(backupVersion in 1..3) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
@@ -435,6 +435,7 @@ class FarmRepository(private val db: FarmDb) {
             } else skipped++
         }
         val existingCycles = dao.cropProductionCyclesOnce().toMutableList()
+        val cropCycleMap = mutableMapOf<Long, Long>()
         val cycleRows = root.optJSONArray("cropProductionCycles") ?: org.json.JSONArray()
         for (i in 0 until cycleRows.length()) {
             val row = cycleRows.getJSONObject(i); val plotId = plotMap[row.optLong("plotId")] ?: continue
@@ -444,12 +445,28 @@ class FarmRepository(private val db: FarmDb) {
             val plot = existingPlots.firstOrNull { it.id == plotId } ?: continue
             if (area > plot.areaSquareMetres + 0.01) { skipped++; continue }
             val plantedCycle = existingCycles.firstOrNull { it.plotId == plotId && it.cropKey == cropKey && it.plantedAt == plantedAt }
-            if (plantedCycle != null) { skipped++; continue }
+            if (plantedCycle != null) { cropCycleMap[row.optLong("id")] = plantedCycle.id; skipped++; continue }
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
             val target = if (row.isNull("targetYield")) null else row.optDouble("targetYield").takeIf { it.isFinite() && it > 0.0 }
             val cycle = CropProductionCycle(plotId = plotId, productionUnitId = unitId, cropKey = crop.key, cropName = crop.name, varietyName = row.optString("varietyName"), plantedAt = plantedAt, plannedHarvestAt = if (row.isNull("plannedHarvestAt")) null else row.optLong("plannedHarvestAt"), actualHarvestAt = if (row.isNull("actualHarvestAt")) null else row.optLong("actualHarvestAt"), cultivatedAreaSqm = area, targetYield = target, targetYieldUnit = row.optString("targetYieldUnit", "kg"), seedSource = row.optString("seedSource"), status = status, notes = row.optString("notes"), createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis()))
-            dao.insertCropProductionCycle(cycle); existingCycles.add(cycle); added++
+            val newCycleId = dao.insertCropProductionCycle(cycle)
+            existingCycles.add(cycle.copy(id = newCycleId))
+            cropCycleMap[row.optLong("id")] = newCycleId
+            added++
+        }        val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
+        val existingTasks = dao.tasksOnce().toMutableList()
+        for (i in 0 until taskRows.length()) {
+            val row = taskRows.getJSONObject(i); val title = row.optString("title").trim(); val due = row.optLong("dueDate"); val repeat = row.optString("repeatRule", "NONE")
+            if (title.isBlank() || due <= 0L || repeat !in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY")) { skipped++; continue }
+            val found = existingTasks.firstOrNull { it.title == title && it.dueDate == due }
+            val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
+            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
+            val cycleId = if (row.isNull("cropProductionCycleId")) null else cropCycleMap[row.optLong("cropProductionCycleId")]
+            val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"), reminderEnabled = row.optBoolean("reminderEnabled", true), cropProductionCycleId = cycleId)
+            // An imported duplicate must never roll back a locally completed/edited task.
+            if (found != null) skipped++ else { dao.insertTask(task); existingTasks.add(task); added++ }
         }
+
 
         val animalMap = mutableMapOf<Long, Long>()
         val existingAnimals = dao.animalsOnce().toMutableList()
@@ -510,18 +527,6 @@ class FarmRepository(private val db: FarmDb) {
                 added++
             }
             inventoryMap[oldInventoryId] = item.id
-        }
-        val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
-        val existingTasks = dao.tasksOnce().toMutableList()
-        for (i in 0 until taskRows.length()) {
-            val row = taskRows.getJSONObject(i); val title = row.optString("title").trim(); val due = row.optLong("dueDate"); val repeat = row.optString("repeatRule", "NONE")
-            if (title.isBlank() || due <= 0L || repeat !in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY")) { skipped++; continue }
-            val found = existingTasks.firstOrNull { it.title == title && it.dueDate == due }
-            val activityId = if (row.isNull("activityId")) null else activityMap[row.optLong("activityId")]
-            val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
-            val task = FarmTask(id = found?.id ?: 0, title = title, category = row.optString("category"), dueDate = due, activityId = activityId, productionUnitId = unitId, completed = row.optBoolean("completed"), repeatRule = repeat, notes = row.optString("notes"), reminderEnabled = row.optBoolean("reminderEnabled", true))
-            // An imported duplicate must never roll back a locally completed/edited task.
-            if (found != null) skipped++ else { dao.insertTask(task); existingTasks.add(task); added++ }
         }
         val movementRows = root.optJSONArray("inventoryMovements") ?: org.json.JSONArray()
         val existingMovements = dao.inventoryMovementsOnce().toMutableList()
