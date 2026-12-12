@@ -614,6 +614,12 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
     }
+    fun saveCropProductionCycle(cycle: CropProductionCycle, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveCropProductionCycle(cycle) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this crop cycle.") }
+    }
+    fun deleteCropProductionCycle(cycle: CropProductionCycle, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.deleteCropProductionCycle(cycle) }.onFailure { onError(it.message ?: "Could not delete this crop cycle.") }
+    }
     fun loadGpsDraft(onLoaded: (Pair<GpsMeasurementDraft, List<GeoPoint>>?) -> Unit) = viewModelScope.launch {
         runCatching { repo.loadGpsDraft() }.onSuccess(onLoaded)
     }
