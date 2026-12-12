@@ -276,6 +276,71 @@ object CropCalendarTemplates {
         )
     }
 
+
+    const val ONION_SOURCE = "https://mofa.gov.gh/site/images/pdf/production_guides/onion_production_guide.pdf"
+    private const val ONION_SOURCE_LABEL = "Source: Ghana Ministry of Food and Agriculture, Onion Production Guide."
+
+    /**
+     * Bulb onion field calendar anchored to transplanting into the production plot.
+     * MoFA gives bulb maturity at 80–105 days after transplanting. Dates are inspection prompts.
+     */
+    fun onionTasks(
+        cycle: CropProductionCycle,
+        plotName: String,
+        activityId: Long? = null
+    ): List<FarmTask> {
+        require(cycle.cropKey == "onion") { "This calendar is currently available for onion only." }
+        require(cycle.plantedAt > 0L) { "Set the field transplanting date before creating the onion calendar." }
+
+        fun dueAt(days: Int): Long =
+            Calendar.getInstance().apply {
+                timeInMillis = cycle.plantedAt
+                add(Calendar.DAY_OF_YEAR, days)
+            }.timeInMillis
+
+        fun task(title: String, day: Int, timing: String, guidance: String) = FarmTask(
+            title = title,
+            category = "Crop production",
+            dueDate = dueAt(day),
+            activityId = activityId,
+            productionUnitId = cycle.productionUnitId,
+            notes = "Crop: Onion · Plot: $plotName\\nSuggested timing: $timing\\n$guidance\\n$ONION_SOURCE_LABEL\\n$ONION_SOURCE\\nCalendar template: Ghana MoFA onion bulb production"
+                .take(2000),
+            reminderEnabled = true,
+            cropProductionCycleId = cycle.id
+        )
+
+        return listOf(
+            task("Check onion transplant establishment", 7,
+                "About one week after field transplanting.",
+                "Check seedling survival, upright growth, gaps and soil moisture. Irrigate after transplanting and maintain adequate moisture until seedlings establish, while avoiding waterlogging."),
+            task("Begin onion pest and disease scouting", 10,
+                "Start early and continue regular inspections throughout the crop.",
+                "Inspect older leaves and leaf bases for thrips: silvery spots or patches and small black excreta dots. Check for unusual leaf spots, tip dieback and rotting. Record symptoms and use Grow Assistant for assessment; do not apply pesticides solely because this reminder appears."),
+            task("First onion weed-control check", 21,
+                "MoFA recommends weeding 2–3 weeks after transplanting.",
+                "Remove weeds carefully because onion roots are shallow. Hoe shallowly to avoid root damage and earth up gently around stems where appropriate."),
+            task("Repeat onion weed-control check", 42,
+                "Repeat about three weeks after the first weeding, or sooner when weed pressure requires it.",
+                "Inspect the whole bed and remove competing weeds without damaging shallow roots. Mulching may help suppress weeds."),
+            task("Third onion weed and bulb-development check", 63,
+                "Repeat weeding about every three weeks as necessary; inspect bulb development.",
+                "Check whether bulbs are beginning to swell and whether the crop has adequate, even moisture. Avoid deep hoeing and avoid waterlogging."),
+            task("Inspect onion bulb enlargement", 70,
+                "Inspect bulb development as the crop approaches the expected maturity window.",
+                "Check bulb size, neck development, leaf condition and soil moisture. Maintain moisture during bulb enlargement, but avoid excessive irrigation and waterlogging."),
+            task("Begin checking onion harvest maturity", 80,
+                "MoFA gives typical bulb maturity at 80–105 days after transplanting.",
+                "Look for mature tops beginning to topple from the neck while leaves are still green, followed by yellowing. This is an inspection reminder, not a fixed harvest date. Lift a sample carefully to assess bulb maturity."),
+            task("Continue onion harvest-readiness checks", 92,
+                "Continue inspecting within the 80–105 day maturity window.",
+                "Harvest when bulbs are mature and tops have begun to fall; avoid waiting until foliage is completely dry. Lift bulbs carefully to prevent skin damage. If not mature, continue monitoring."),
+            task("Review onion harvest maturity and curing", 105,
+                "End of MoFA's typical 80–105 day maturity window; variety and conditions may extend it.",
+                "Do not force harvest if bulbs are immature. Once harvested, dry bulbs in the sun for about one week as described by MoFA, protecting them from damage and excessive wetting. Record actual harvest date and quantity.")
+        )
+    }
+
     fun maizeTasks(
         cycle: CropProductionCycle,
         plotName: String,
