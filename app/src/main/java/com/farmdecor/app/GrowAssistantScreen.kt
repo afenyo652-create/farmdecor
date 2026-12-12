@@ -276,6 +276,140 @@ private val OFFLINE_GUIDES = listOf(
 )
 
 @Composable
+fun CropGrowingGuides(cropName: String) {
+    val context = LocalContext.current
+    val dao = remember(context) { GrowAssistantDb.get(context).guides() }
+    val scope = rememberCoroutineScope()
+    var expanded by remember(cropName) { mutableStateOf(false) }
+    var loading by remember(cropName) { mutableStateOf(false) }
+    var error by remember(cropName) { mutableStateOf<String?>(null) }
+    var results by remember(cropName) { mutableStateOf<List<GrowGuideEntity>>(emptyList()) }
+    var openedGuide by remember(cropName) { mutableStateOf<GrowGuideEntity?>(null) }
+    var opening by remember(cropName) { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(
+            onClick = {
+                expanded = !expanded
+                if (expanded && results.isEmpty() && !loading) {
+                    loading = true
+                    error = null
+                    scope.launch {
+                        try {
+                            val response = GrowAssistantApi().searchGuides(cropName)
+                            if (!response.success) throw GrowAssistantApiException(response.message ?: "Growing guides could not be searched.")
+                            response.guides.forEach { remote ->
+                                val key = "server-${remote.id}"
+                                val cached = dao.getGuide(key)
+                                dao.upsert(
+                                    GrowGuideEntity(
+                                        guideId = key,
+                                        title = remote.title,
+                                        summary = remote.shortDescription,
+                                        coverPhotoUrl = remote.coverPhotoUrl,
+                                        content = cached?.content.orEmpty(),
+                                        contentFormat = cached?.contentFormat ?: "plain",
+                                        contentVersion = cached?.contentVersion ?: 1,
+                                        lastFetchedAt = cached?.lastFetchedAt ?: 0L,
+                                        isBookmarked = cached?.isBookmarked ?: false,
+                                        isSavedOffline = cached?.isSavedOffline ?: false
+                                    )
+                                )
+                            }
+                            results = response.guides.mapNotNull { dao.getGuide("server-${it.id}") }
+                            if (results.isEmpty()) error = "No published growing guides were found for $cropName yet."
+                        } catch (e: Exception) {
+                            val cached = dao.observeGuides()
+                            error = e.message ?: "The guide library is unavailable. Open Grow Assistant when you are online to refresh saved guides."
+                            results = emptyList()
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (expanded) "Hide growing guides" else "Find $cropName growing guides") }
+
+        if (expanded) {
+            if (loading) Text("Searching Farm Decor's growing guide library…", style = MaterialTheme.typography.bodySmall)
+            results.forEach { guide ->
+                TextButton(
+                    onClick = {
+                        if (guide.content.isNotBlank()) {
+                            openedGuide = guide
+                        } else {
+                            opening = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    val remoteId = guide.guideId.removePrefix("server-").toLong()
+                                    val response = GrowAssistantApi().fetchGuide(remoteId)
+                                    if (!response.success) throw GrowAssistantApiException(response.message ?: "This guide could not be loaded.")
+                                    val detail = response.guide ?: throw GrowAssistantApiException("The server did not return this guide.")
+                                    val updated = guide.copy(
+                                        title = detail.title,
+                                        summary = detail.shortDescription,
+                                        content = GrowAssistantJson.instance.encodeToString(detail.content),
+                                        contentFormat = "blocks-json",
+                                        lastFetchedAt = System.currentTimeMillis(),
+                                        isSavedOffline = true
+                                    )
+                                    dao.upsert(updated)
+                                    openedGuide = updated
+                                } catch (e: Exception) {
+                                    error = e.message ?: "This guide could not be loaded. Please try again."
+                                } finally {
+                                    opening = false
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(guide.title, fontWeight = FontWeight.SemiBold)
+                        if (guide.summary.isNotBlank()) Text(guide.summary, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            listOfNotNull(if (guide.isBookmarked) "Bookmarked" else null, if (guide.isSavedOffline) "Saved offline" else null).joinToString(" · ").ifBlank { "Open guide" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            if (opening) Text("Opening guide…", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+    openedGuide?.let { guide ->
+        AlertDialog(
+            onDismissRequest = { openedGuide = null },
+            title = { Text(guide.title) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { GuideContent(guide) } },
+            confirmButton = {
+                TextButton(onClick = { openedGuide = null }) { Text("Close") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        scope.launch { dao.setBookmarked(guide.guideId, !guide.isBookmarked) }
+                        openedGuide = guide.copy(isBookmarked = !guide.isBookmarked)
+                    }) { Text(if (guide.isBookmarked) "Remove bookmark" else "Bookmark") }
+                    if (guide.guideId.startsWith("server-")) {
+                        TextButton(onClick = {
+                            scope.launch { dao.setSavedOffline(guide.guideId, !guide.isSavedOffline) }
+                            openedGuide = guide.copy(isSavedOffline = !guide.isSavedOffline)
+                        }) { Text(if (guide.isSavedOffline) "Remove offline copy" else "Save offline") }
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
 fun GrowAssistantScreen(vm: FarmViewModel) {
     val context = LocalContext.current
     val activities by vm.activities.collectAsState()
