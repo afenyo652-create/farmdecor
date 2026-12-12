@@ -97,7 +97,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
-                            TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = cycle.plantedAt; taskReminder = true; taskError = null }) { Text("Add calendar task") }
+                            TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
                         }
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
