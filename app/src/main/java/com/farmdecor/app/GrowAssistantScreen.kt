@@ -431,6 +431,9 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
     var healthResult by remember { mutableStateOf<DiseaseIdentificationDto?>(null) }
     var healthError by remember { mutableStateOf<String?>(null) }
     var healthCropName by remember { mutableStateOf("") }
+    var healthCheckCycleId by remember { mutableStateOf<Long?>(null) }
+    var showHealthCheckCyclePicker by remember { mutableStateOf(false) }
+    var healthCheckLinkMessage by remember { mutableStateOf<String?>(null) }
     var selectedHealthAssessmentId by remember { mutableStateOf<String?>(null) }
     var selectedHealthCycleId by remember { mutableStateOf<Long?>(null) }
     var healthLinkError by remember { mutableStateOf<String?>(null) }
@@ -780,6 +783,17 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     supportingText = { Text("This labels your saved check; the assessment is based on the photographs.") },
                     singleLine = true
                 )
+                val selectedHealthCycle = cropCycles.firstOrNull { it.id == healthCheckCycleId }
+                OutlinedButton(
+                    onClick = { showHealthCheckCyclePicker = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(selectedHealthCycle?.let { "Crop cycle: ${it.cropName} · Change" } ?: "Link this check to a crop cycle (optional)")
+                }
+                selectedHealthCycle?.let {
+                    Text("This health assessment will be added to the selected crop cycle when the check is saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                }
+                healthCheckLinkMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = selectedPhotos.isNotEmpty() && !isCheckingHealth && !photoProcessing,
@@ -813,6 +827,16 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                                             createdAt = System.currentTimeMillis()
                                         )
                                     )
+                                    healthCheckCycleId?.let { cycleId ->
+                                        vm.linkHealthAssessmentToCycle(
+                                            historyId,
+                                            cycleId,
+                                            onDone = { healthCheckLinkMessage = "Health check saved and linked to the selected crop cycle." },
+                                            onError = { healthCheckLinkMessage = "Health check saved, but its crop-cycle link failed: " + it }
+                                        )
+                                    } ?: run {
+                                        healthCheckLinkMessage = "Health check saved to Grow Assistant history."
+                                    }
                                 }.onFailure { error ->
                                     Log.e("GrowAssistantHealth", "Could not save plant health history", error)
                                     healthError = "The assessment completed, but its history could not be saved on this device."
@@ -920,6 +944,53 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
                     }
                 }
             }
+        }
+
+        if (showHealthCheckCyclePicker) {
+            AlertDialog(
+                onDismissRequest = { showHealthCheckCyclePicker = false },
+                title = { Text("Link to a crop cycle") },
+                text = {
+                    Column(
+                        Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("Choose the crop cycle this health check belongs to. You can also leave it unlinked and connect it later from history.")
+                        cropCycles.forEach { cycle ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    healthCheckCycleId = cycle.id
+                                    healthCropName = cycle.cropName
+                                    healthCheckLinkMessage = null
+                                    showHealthCheckCyclePicker = false
+                                },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = healthCheckCycleId == cycle.id,
+                                    onClick = {
+                                        healthCheckCycleId = cycle.id
+                                        healthCropName = cycle.cropName
+                                        healthCheckLinkMessage = null
+                                        showHealthCheckCyclePicker = false
+                                    }
+                                )
+                                Column {
+                                    Text(cycle.cropName + if (cycle.varietyName.isBlank()) "" else " · " + cycle.varietyName)
+                                    Text("Planted " + java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(cycle.plantedAt)), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        if (cropCycles.isEmpty()) Text("Create a crop cycle in My Farm first.")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { healthCheckCycleId = null; showHealthCheckCyclePicker = false }) { Text("Clear selection") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showHealthCheckCyclePicker = false }) { Text("Cancel") }
+                }
+            )
         }
 
         Text("Growing guides", style = MaterialTheme.typography.titleLarge)
