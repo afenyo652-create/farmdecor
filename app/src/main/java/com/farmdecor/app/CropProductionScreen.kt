@@ -31,6 +31,7 @@ object CropCatalogue {
         CropCatalogueItem("cassava", "Cassava", "Root and tuber"),
         CropCatalogueItem("yam", "Yam", "Root and tuber"),
         CropCatalogueItem("plantain", "Plantain", "Fruit"),
+        CropCatalogueItem("banana", "Banana", "Fruit"),
         CropCatalogueItem("tomato", "Tomato", "Vegetable"),
         CropCatalogueItem("pepper", "Pepper", "Vegetable"),
         CropCatalogueItem("okra", "Okra", "Vegetable"),
