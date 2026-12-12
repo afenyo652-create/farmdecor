@@ -279,6 +279,7 @@ private val OFFLINE_GUIDES = listOf(
 fun CropGrowingGuides(cropName: String) {
     val context = LocalContext.current
     val dao = remember(context) { GrowAssistantDb.get(context).guides() }
+    val savedGuides by dao.observeGuides().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var expanded by remember(cropName) { mutableStateOf(false) }
     var loading by remember(cropName) { mutableStateOf(false) }
@@ -319,9 +320,10 @@ fun CropGrowingGuides(cropName: String) {
                             results = response.guides.mapNotNull { dao.getGuide("server-${it.id}") }
                             if (results.isEmpty()) error = "No published growing guides were found for $cropName yet."
                         } catch (e: Exception) {
-                            val cached = dao.observeGuides()
-                            error = e.message ?: "The guide library is unavailable. Open Grow Assistant when you are online to refresh saved guides."
-                            results = emptyList()
+                            error = e.message ?: "The guide library is unavailable. Showing matching guides already saved on this device."
+                            results = savedGuides.filter { guide ->
+                                guide.title.contains(cropName, ignoreCase = true) || guide.summary.contains(cropName, ignoreCase = true)
+                            }
                         } finally {
                             loading = false
                         }
