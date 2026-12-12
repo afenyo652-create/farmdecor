@@ -95,6 +95,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text("${plotNames[cycle.plotId] ?: "Plot unavailable"} · ${"%.2f".format(Locale.US, cycle.cultivatedAreaSqm)} m²", style = MaterialTheme.typography.bodySmall)
                         Text("Planted ${cropDateLabel(cycle.plantedAt)} · Planned harvest ${cropDateLabel(cycle.plannedHarvestAt)}", style = MaterialTheme.typography.bodySmall)
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
                             TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add calendar task") }
@@ -109,7 +110,6 @@ fun CropProductionSection(vm: FarmViewModel) {
                             }
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
                         }
-                        val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         if (cycleTasks.isNotEmpty()) {
                             Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             cycleTasks.forEach { task ->
