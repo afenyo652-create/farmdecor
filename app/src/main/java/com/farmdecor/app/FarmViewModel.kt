@@ -18,6 +18,16 @@ class FarmRepository(private val db: FarmDb) {
     private val gpsDraftWriteMutex = Mutex()
     val landPlots = dao.landPlots()
     val cropProductionCycles = dao.cropProductionCycles()
+    val cropHealthAssessmentLinks = dao.cropHealthAssessmentLinks()
+    suspend fun linkHealthAssessmentToCycle(assessmentId: String, cycleId: Long) = db.withTransaction {
+        require(assessmentId.isNotBlank() && assessmentId.length <= 128) { "This health assessment reference is invalid." }
+        require(dao.cropProductionCycleOnce(cycleId) != null) { "The selected crop cycle no longer exists." }
+        dao.saveCropHealthAssessmentLink(CropHealthAssessmentLink(assessmentId = assessmentId, cropProductionCycleId = cycleId))
+    }
+    suspend fun unlinkHealthAssessment(assessmentId: String) = db.withTransaction {
+        require(assessmentId.isNotBlank() && assessmentId.length <= 128)
+        dao.deleteCropHealthAssessmentLink(assessmentId)
+    }
     suspend fun saveLandPlot(plot: LandPlot) = db.withTransaction {
         require(plot.name.isNotBlank()) { "Enter a name for this plot." }
         require(plot.areaSquareMetres.isFinite() && plot.areaSquareMetres > 0.0)
@@ -630,6 +640,13 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val productionLogs = repo.productionLogs.state()
     val landPlots = repo.landPlots.state()
     val cropProductionCycles = repo.cropProductionCycles.state()
+    val cropHealthAssessmentLinks = repo.cropHealthAssessmentLinks.state()
+    fun linkHealthAssessmentToCycle(assessmentId: String, cycleId: Long, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.linkHealthAssessmentToCycle(assessmentId, cycleId) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not link this health assessment.") }
+    }
+    fun unlinkHealthAssessment(assessmentId: String, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.unlinkHealthAssessment(assessmentId) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not remove this crop-cycle link.") }
+    }
     val parties = repo.parties.state()
     val financeEntries = repo.financeEntries.state()
     val budgets = repo.budgets.state()
