@@ -586,6 +586,8 @@ fun CropProductionSection(vm: FarmViewModel) {
         }
         var seedSource by remember(editingCycle?.id) { mutableStateOf(editingCycle?.seedSource.orEmpty()) }
         var notes by remember(editingCycle?.id) { mutableStateOf(editingCycle?.notes.orEmpty()) }
+        var targetYieldText by remember(editingCycle?.id) { mutableStateOf(editingCycle?.targetYield?.let { it.toString() }.orEmpty()) }
+        var targetYieldUnit by remember(editingCycle?.id) { mutableStateOf(editingCycle?.targetYieldUnit ?: "kg") }
         var plantedAt by remember(editingCycle?.id) { mutableLongStateOf(editingCycle?.plantedAt ?: System.currentTimeMillis()) }
         var plannedHarvestAt by remember(editingCycle?.id) { mutableStateOf(editingCycle?.plannedHarvestAt) }
         var dateTarget by remember { mutableStateOf<String?>(null) }
@@ -635,6 +637,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                         TextButton(onClick = { plannedHarvestAt = null }) { Text("Clear planned harvest date") }
                     }
                     OutlinedTextField(value = seedSource, onValueChange = { seedSource = it }, label = { Text("Seed / planting material source (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = targetYieldText, onValueChange = { targetYieldText = it }, label = { Text("Target harvest quantity (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = targetYieldUnit, onValueChange = { targetYieldUnit = it }, label = { Text("Target unit (kg, g, bag, crate, basket, bunch, pieces)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                     formError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -645,6 +649,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                     enabled = selectedPlot != null &&
                         area.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 && it <= (selectedPlot?.areaSquareMetres ?: 0.0) + 0.01 } == true &&
                         variety.length <= 120 && seedSource.length <= 160 && notes.length <= 2000 &&
+                        (targetYieldText.isBlank() || targetYieldText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true) &&
+                        targetYieldUnit.trim() in listOf("kg", "g", "bag", "crate", "basket", "bunch", "pieces") &&
                         (plannedHarvestAt == null || plannedHarvestAt!! > plantedAt),
                     onClick = {
                         val plot = selectedPlot ?: return@TextButton
@@ -666,6 +672,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 plantedAt = plantedAt,
                                 plannedHarvestAt = plannedHarvestAt,
                                 cultivatedAreaSqm = cultivatedArea,
+                                targetYield = targetYieldText.toDoubleOrNull(),
+                                targetYieldUnit = targetYieldUnit.trim(),
                                 seedSource = seedSource.trim(),
                                 notes = notes.trim()
                             ),
