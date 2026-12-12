@@ -453,7 +453,8 @@ class FarmRepository(private val db: FarmDb) {
             existingCycles.add(cycle.copy(id = newCycleId))
             cropCycleMap[row.optLong("id")] = newCycleId
             added++
-        }        val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
+        }
+        val taskRows = root.optJSONArray("tasks") ?: org.json.JSONArray()
         val existingTasks = dao.tasksOnce().toMutableList()
         for (i in 0 until taskRows.length()) {
             val row = taskRows.getJSONObject(i); val title = row.optString("title").trim(); val due = row.optLong("dueDate"); val repeat = row.optString("repeatRule", "NONE")
