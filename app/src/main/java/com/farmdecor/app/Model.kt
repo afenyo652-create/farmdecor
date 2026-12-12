@@ -350,6 +350,7 @@ data class CropHealthAssessmentLink(
     @Update suspend fun updateCropProductionCycle(cycle: CropProductionCycle)
     @Delete suspend fun deleteCropProductionCycle(cycle: CropProductionCycle)
     @Query("SELECT * FROM crop_health_assessment_links ORDER BY linkedAt DESC") fun cropHealthAssessmentLinks(): Flow<List<CropHealthAssessmentLink>>
+    @Query("SELECT * FROM crop_health_assessment_links") suspend fun cropHealthAssessmentLinksOnce(): List<CropHealthAssessmentLink>
     @Query("SELECT * FROM crop_health_assessment_links WHERE assessmentId = :assessmentId LIMIT 1") suspend fun cropHealthAssessmentLinkOnce(assessmentId: String): CropHealthAssessmentLink?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveCropHealthAssessmentLink(link: CropHealthAssessmentLink)
     @Query("DELETE FROM crop_health_assessment_links WHERE assessmentId = :assessmentId") suspend fun deleteCropHealthAssessmentLink(assessmentId: String)
