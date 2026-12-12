@@ -75,6 +75,7 @@ fun CropProductionSection(vm: FarmViewModel) {
     val growHealthDao = remember(context) { GrowAssistantDb.get(context).diseaseHistory() }
     val savedHealthChecks by growHealthDao.observeHistory(500).collectAsStateWithLifecycle(initialValue = emptyList())
     var expandedHealthCycleId by remember { mutableStateOf<Long?>(null) }
+    var expandedHarvestHistoryCycleId by remember { mutableStateOf<Long?>(null) }
     var harvestCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var editingHarvest by remember { mutableStateOf<CropHarvestRecord?>(null) }
     var pendingHarvestDelete by remember { mutableStateOf<CropHarvestRecord?>(null) }
@@ -244,7 +245,9 @@ fun CropProductionSection(vm: FarmViewModel) {
                                     Text("Record harvest in $targetUnit to compare with this target.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                                 }
                             }
-                            cycleHarvests.take(3).forEach { harvest ->
+                            val showAllHarvests = expandedHarvestHistoryCycleId == cycle.id
+                            val visibleHarvests = if (showAllHarvests) cycleHarvests else cycleHarvests.take(3)
+                            visibleHarvests.forEach { harvest ->
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     Text(
                                         "${cropDateLabel(harvest.harvestedAt)} · ${"%.2f".format(Locale.US, harvest.quantity)} ${harvest.unit}" +
@@ -265,6 +268,16 @@ fun CropProductionSection(vm: FarmViewModel) {
                                         harvestError = null
                                     }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Edit") }
                                     TextButton(onClick = { pendingHarvestDelete = harvest }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Delete") }
+                                }
+                            }
+                            if (cycleHarvests.size > 3) {
+                                TextButton(
+                                    onClick = {
+                                        expandedHarvestHistoryCycleId = if (showAllHarvests) null else cycle.id
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                ) {
+                                    Text(if (showAllHarvests) "Show fewer harvest records" else "View all ${cycleHarvests.size} harvest records")
                                 }
                             }
                         } else {
