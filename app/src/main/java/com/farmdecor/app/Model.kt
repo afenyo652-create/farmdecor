@@ -295,7 +295,7 @@ data class GpsDraftBoundaryPoint(
 /** A crop season on a measured plot. The plot is permanent; cycles preserve crop rotations and repeat seasons. */
 @Entity(
     foreignKeys = [
-        ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(LandPlot::class, ["id"], ["plotId"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
     ], indices = [Index("plotId"), Index("productionUnitId"), Index("status"), Index("plantedAt")]
 )
