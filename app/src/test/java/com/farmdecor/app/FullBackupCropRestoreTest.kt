@@ -47,7 +47,7 @@ class FullBackupCropRestoreTest {
             )
 
             val backup = createFullBackup(
-                profile = null,
+                profile = FarmProfile(farmName = "Restored farm", farmType = FarmType.HOME_BASED.name),
                 activities = emptyList(),
                 batches = emptyList(),
                 records = emptyList(),
@@ -98,6 +98,10 @@ class FullBackupCropRestoreTest {
             val firstImport = repository.importFullBackup(backup)
             assertEquals(4, firstImport.first)
             assertEquals(0, firstImport.second)
+
+            val restoredProfile = dao.farmProfileOnce()
+            assertEquals("Restored farm", restoredProfile?.farmName)
+            assertEquals(FarmType.HOME_BASED.name, restoredProfile?.farmType)
 
             val restoredPlot = dao.landPlotsOnce().single { it.name == "Restored plot" }
             val restoredCycle = dao.cropProductionCyclesOnce().single { it.cropKey == "rice" }
