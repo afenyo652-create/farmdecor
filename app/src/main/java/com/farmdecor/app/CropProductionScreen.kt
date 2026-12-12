@@ -132,6 +132,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Generate suggested maize calendar") }
                         }
+
+                        if (cycle.cropKey == "tomato" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA tomato field calendar") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.tomatoTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested tomato calendar") }
+                            Text(
+                                "Use the cycle date as the date seedlings were transplanted into this field, not the nursery sowing date. Harvest checks begin around 60–85 days after transplanting, depending on variety.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "rice" && cycleTasks.none { it.notes.contains("Calendar template: Ghana rice") }) {
                             OutlinedButton(
                                 onClick = { riceMethodCycle = cycle },
