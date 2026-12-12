@@ -84,11 +84,14 @@ class FarmRepository(private val db: FarmDb) {
     }
     suspend fun updateCropHarvestRecord(record: CropHarvestRecord) = db.withTransaction {
         require(record.id > 0L) { "This harvest record cannot be updated." }
-        dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == record.id }
+        val existing = dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == record.id }
             ?: throw IllegalArgumentException("This harvest record no longer exists.")
+        require(record.cropProductionCycleId == existing.cropProductionCycleId) {
+            "A harvest record cannot be moved to another crop cycle. Delete it and record it under the correct cycle instead."
+        }
         validateCropHarvestRecord(record)
         dao.updateCropHarvestRecord(record.copy(qualityGrade = record.qualityGrade.trim(), storageNotes = record.storageNotes.trim(), notes = record.notes.trim()))
-        refreshCycleFirstHarvest(record.cropProductionCycleId)
+        refreshCycleFirstHarvest(existing.cropProductionCycleId)
     }
     suspend fun deleteCropHarvestRecord(recordId: Long) = db.withTransaction {
         val record = dao.cropHarvestRecordsAllOnce().firstOrNull { it.id == recordId }
