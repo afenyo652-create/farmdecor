@@ -37,8 +37,9 @@ data class ProductionUnit(
 @Entity(
     foreignKeys = [
         ForeignKey(FarmActivity::class, ["id"], ["activityId"], onDelete = ForeignKey.SET_NULL),
-        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL)
-    ], indices = [Index("activityId"), Index("productionUnitId"), Index("dueDate")]
+        ForeignKey(ProductionUnit::class, ["id"], ["productionUnitId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(CropProductionCycle::class, ["id"], ["cropProductionCycleId"], onDelete = ForeignKey.SET_NULL)
+    ], indices = [Index("activityId"), Index("productionUnitId"), Index("dueDate"), Index("cropProductionCycleId")]
 )
 data class FarmTask(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -50,7 +51,8 @@ data class FarmTask(
     val completed: Boolean = false,
     val repeatRule: String = "NONE",
     val notes: String = "",
-    @ColumnInfo(defaultValue = "1") val reminderEnabled: Boolean = true
+    @ColumnInfo(defaultValue = "1") val reminderEnabled: Boolean = true,
+    val cropProductionCycleId: Long? = null
 )
 
 @Entity(
@@ -422,13 +424,13 @@ data class CropProductionCycle(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class], version = 16, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class], version = 17, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17).build().also { inst = it } }
     }
 }
 
@@ -587,5 +589,20 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
         db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_productionUnitId ON CropProductionCycle(productionUnitId)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_status ON CropProductionCycle(status)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_CropProductionCycle_plantedAt ON CropProductionCycle(plantedAt)")
+    }
+}
+
+
+/** v16 -> v17 links existing farm tasks to an optional crop cycle; old tasks and reminders are preserved. */
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS FarmTask_new (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, dueDate INTEGER NOT NULL, activityId INTEGER, productionUnitId INTEGER, completed INTEGER NOT NULL, repeatRule TEXT NOT NULL, notes TEXT NOT NULL, reminderEnabled INTEGER NOT NULL DEFAULT 1, cropProductionCycleId INTEGER, FOREIGN KEY(activityId) REFERENCES FarmActivity(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(productionUnitId) REFERENCES ProductionUnit(id) ON UPDATE NO ACTION ON DELETE SET NULL, FOREIGN KEY(cropProductionCycleId) REFERENCES CropProductionCycle(id) ON UPDATE NO ACTION ON DELETE SET NULL)")
+        db.execSQL("INSERT INTO FarmTask_new (id, title, category, dueDate, activityId, productionUnitId, completed, repeatRule, notes, reminderEnabled, cropProductionCycleId) SELECT id, title, category, dueDate, activityId, productionUnitId, completed, repeatRule, notes, reminderEnabled, NULL FROM FarmTask")
+        db.execSQL("DROP TABLE FarmTask")
+        db.execSQL("ALTER TABLE FarmTask_new RENAME TO FarmTask")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_activityId ON FarmTask(activityId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_productionUnitId ON FarmTask(productionUnitId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_dueDate ON FarmTask(dueDate)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_FarmTask_cropProductionCycleId ON FarmTask(cropProductionCycleId)")
     }
 }
