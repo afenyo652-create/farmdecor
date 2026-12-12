@@ -325,12 +325,14 @@ class FarmRepository(private val db: FarmDb) {
     suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
         val root = org.json.JSONObject(text)
         var added = 0; var skipped = 0
-        require(root.optString("format") == "farmdecor-full-backup" && root.optInt("schemaVersion") == 1) { "Unsupported FarmDecor backup" }
+        require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
+        val backupVersion = root.optInt("schemaVersion", 1)
+        require(backupVersion in 1..2) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
             "inventoryMovements", "productionLogs", "animals", "animalEvents", "parties", "financeEntries",
-            "budgets", "marketPrices")
+            "budgets", "marketPrices") + if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList()
         require(requiredCollections.all { root.optJSONArray(it) != null }) {
             "This backup is incomplete or damaged. No data was changed."
         }
