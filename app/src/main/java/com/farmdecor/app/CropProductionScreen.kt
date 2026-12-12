@@ -150,6 +150,24 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+
+                        if (cycle.cropKey == "pepper" && cycleTasks.none { it.notes.contains("Calendar template: Ghana MoFA pepper field calendar") }) {
+                            OutlinedButton(
+                                onClick = {
+                                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                                    vm.addTasks(
+                                        CropCalendarTemplates.pepperTasks(cycle, plotNames[cycle.plotId] ?: "Farm plot", linkedUnit?.activityId),
+                                        onError = { error = it }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Generate suggested pepper calendar") }
+                            Text(
+                                "Use the cycle date as the date seedlings were transplanted into this field, not the nursery sowing date. First harvest checks begin around 6–8 weeks after transplanting.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         if (cycle.cropKey == "rice" && cycleTasks.none { it.notes.contains("Calendar template: Ghana rice") }) {
                             OutlinedButton(
                                 onClick = { riceMethodCycle = cycle },
