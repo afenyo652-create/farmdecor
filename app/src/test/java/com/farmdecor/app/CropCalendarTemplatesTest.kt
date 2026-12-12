@@ -50,4 +50,52 @@ class CropCalendarTemplatesTest {
             assertTrue(expected.message.orEmpty().contains("maize only"))
         }
     }
+
+    @Test fun juteCalendarSchedulesRepeatedLeafHarvestsFromFieldTransplantingDate() {
+        val planted = Calendar.getInstance().apply {
+            clear()
+            set(2026, Calendar.JANUARY, 5, 12, 0, 0)
+        }.timeInMillis
+        val cycle = CropProductionCycle(
+            id = 51L,
+            plotId = 8L,
+            productionUnitId = 4L,
+            cropKey = "jute",
+            cropName = "Jute",
+            plantedAt = planted,
+            cultivatedAreaSqm = 200.0
+        )
+
+        val tasks = CropCalendarTemplates.juteTasks(cycle, "Leafy plot", activityId = 11L)
+        val offsets = tasks.map { task ->
+            val due = Calendar.getInstance().apply { timeInMillis = task.dueDate }
+            val start = Calendar.getInstance().apply { timeInMillis = planted }
+            ((due.timeInMillis - start.timeInMillis) / (24L * 60L * 60L * 1000L)).toInt()
+        }
+
+        assertEquals(9, tasks.size)
+        assertEquals(listOf(7, 42, 56, 70, 84, 98, 112, 126, 140), offsets)
+        assertTrue(tasks.all { it.cropProductionCycleId == 51L })
+        assertTrue(tasks.all { it.productionUnitId == 4L && it.activityId == 11L })
+        assertTrue(tasks.all { it.notes.contains(CropCalendarTemplates.JUTE_SOURCE) })
+        assertTrue(tasks.all { it.notes.contains("Jute") })
+        assertTrue(tasks.last().notes.contains("depends on crop vigour"))
+    }
+
+    @Test fun juteTemplateRejectsOtherCrops() {
+        val cycle = CropProductionCycle(
+            plotId = 1L,
+            cropKey = "rice",
+            cropName = "Rice",
+            plantedAt = 1L,
+            cultivatedAreaSqm = 100.0
+        )
+        try {
+            CropCalendarTemplates.juteTasks(cycle, "Plot")
+            fail("A jute template must not be applied to another crop.")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("jute only"))
+        }
+    }
+
 }
