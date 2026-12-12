@@ -197,6 +197,24 @@ class FarmRepository(private val db: FarmDb) {
         if (task.cropProductionCycleId != null) require(dao.cropProductionCycleOnce(task.cropProductionCycleId) != null) { "The linked crop cycle no longer exists." }
         db.withTransaction { if (!isDuplicateTask(dao.tasksOnce(), task)) dao.insertTask(task) }
     }
+    suspend fun addTasks(tasks: List<FarmTask>) = db.withTransaction {
+        require(tasks.isNotEmpty() && tasks.size <= 20) { "Choose a valid crop calendar." }
+        val existing = dao.tasksOnce().toMutableList()
+        val units = dao.unitsOnce()
+        tasks.forEach { task ->
+            require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
+            if (task.productionUnitId != null) require(task.activityId != null && units.any { it.id == task.productionUnitId && it.activityId == task.activityId }) {
+                "The linked production unit no longer exists."
+            }
+            if (task.cropProductionCycleId != null) require(dao.cropProductionCycleOnce(task.cropProductionCycleId) != null) {
+                "The linked crop cycle no longer exists."
+            }
+            if (!isDuplicateTask(existing, task)) {
+                dao.insertTask(task)
+                existing.add(task)
+            }
+        }
+    }
     suspend fun updateTask(task: FarmTask) {
         require(task.title.isNotBlank() && task.repeatRule in listOf("NONE", "DAILY", "WEEKLY", "MONTHLY"))
         if (task.productionUnitId != null) require(task.activityId != null && dao.unitsOnce().any { it.id == task.productionUnitId && it.activityId == task.activityId })
@@ -676,6 +694,11 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { repo.addTask(t); refreshTaskReminders(getApplication()) }
             .onSuccess { onDone() }
             .onFailure { onError(it.message ?: "Could not schedule this farm task.") }
+    }
+    fun addTasks(tasks: List<FarmTask>, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.addTasks(tasks); refreshTaskReminders(getApplication()) }
+            .onSuccess { onDone() }
+            .onFailure { onError(it.message ?: "Could not create the crop calendar.") }
     }
     fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
     fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
