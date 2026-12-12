@@ -61,7 +61,16 @@ private fun cropPickerMillisToStoredDate(timestamp: Long): Long {
 fun CropProductionSection(vm: FarmViewModel) {
     val plots by vm.landPlots.collectAsStateWithLifecycle()
     val cycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val units by vm.units.collectAsStateWithLifecycle()
     var editingCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var pendingDelete by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var taskCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var taskTitle by remember { mutableStateOf("") }
+    var taskDueAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var taskReminder by remember { mutableStateOf(true) }
+    var taskDateOpen by remember { mutableStateOf(false) }
+    var taskError by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val plotNames = remember(plots) { plots.associate { it.id to it.name } }
@@ -88,12 +97,97 @@ fun CropProductionSection(vm: FarmViewModel) {
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
-                            TextButton(onClick = { vm.deleteCropProductionCycle(cycle) { error = it } }) { Text("Delete") }
+                            TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskDueAt = cycle.plantedAt; taskReminder = true; taskError = null }) { Text("Add calendar task") }
+                            TextButton(onClick = { pendingDelete = cycle }) { Text("Delete") }
+                        }
+                        val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
+                        if (cycleTasks.isNotEmpty()) {
+                            Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                            cycleTasks.forEach { task ->
+                                val state = when {
+                                    task.completed -> "Completed"
+                                    task.dueDate < System.currentTimeMillis() -> "Overdue"
+                                    else -> "Upcoming"
+                                }
+                                Text("• ${task.title} · ${cropDateLabel(task.dueDate)} · $state", style = MaterialTheme.typography.bodySmall, color = if (state == "Overdue") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else {
+                            Text("No calendar tasks for this crop cycle yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+
+
+    pendingDelete?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete crop cycle?") },
+            text = { Text("This removes the crop-cycle record. Its calendar tasks and reminders will remain as ordinary farm tasks, but will no longer be linked to this cycle.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteCropProductionCycle(cycle) { error = it }
+                    pendingDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    taskCycle?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { taskCycle = null },
+            title = { Text("Add crop calendar task") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${cycle.cropName} · ${cycle.varietyName.ifBlank { "No variety selected" }}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = taskTitle, onValueChange = { taskTitle = it }, label = { Text("Task or crop stage") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = { taskDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Due date: ${cropDateLabel(taskDueAt)}")
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("Reminder", modifier = Modifier.weight(1f))
+                        Switch(checked = taskReminder, onCheckedChange = { taskReminder = it })
+                    }
+                    taskError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = taskTitle.isNotBlank(), onClick = {
+                    val linkedUnit = units.firstOrNull { it.id == cycle.productionUnitId }
+                    vm.addTask(
+                        FarmTask(
+                            title = taskTitle.trim(),
+                            category = "Crop production",
+                            dueDate = taskDueAt,
+                            activityId = linkedUnit?.activityId,
+                            productionUnitId = linkedUnit?.id,
+                            notes = "Crop: ${cycle.cropName} · Plot: ${plotNames[cycle.plotId] ?: "Farm plot"}",
+                            reminderEnabled = taskReminder,
+                            cropProductionCycleId = cycle.id
+                        ),
+                        onDone = { taskCycle = null; taskError = null },
+                        onError = { taskError = it }
+                    )
+                }) { Text("Save task") }
+            },
+            dismissButton = { TextButton(onClick = { taskCycle = null }) { Text("Cancel") } }
+        )
+        if (taskDateOpen) {
+            val dateState = rememberDatePickerState(initialSelectedDateMillis = cropDateToPickerMillis(taskDueAt))
+            DatePickerDialog(
+                onDismissRequest = { taskDateOpen = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        dateState.selectedDateMillis?.let { taskDueAt = cropPickerMillisToStoredDate(it) }
+                        taskDateOpen = false
+                    }) { Text("Set date") }
+                },
+                dismissButton = { TextButton(onClick = { taskDateOpen = false }) { Text("Cancel") } }
+            ) { DatePicker(state = dateState, showModeToggle = false) }
         }
     }
 
