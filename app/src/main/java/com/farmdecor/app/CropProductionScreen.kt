@@ -69,10 +69,21 @@ fun CropProductionSection(vm: FarmViewModel) {
     val cycles by vm.cropProductionCycles.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val healthLinks by vm.cropHealthAssessmentLinks.collectAsStateWithLifecycle()
+    val harvestRecords by vm.cropHarvestRecords.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val growHealthDao = remember(context) { GrowAssistantDb.get(context).diseaseHistory() }
     val savedHealthChecks by growHealthDao.observeHistory(500).collectAsStateWithLifecycle(initialValue = emptyList())
     var expandedHealthCycleId by remember { mutableStateOf<Long?>(null) }
+    var harvestCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var harvestQuantity by remember { mutableStateOf("") }
+    var harvestLoss by remember { mutableStateOf("0") }
+    var harvestUnit by remember { mutableStateOf("kg") }
+    var harvestQuality by remember { mutableStateOf("") }
+    var harvestStorage by remember { mutableStateOf("") }
+    var harvestNotes by remember { mutableStateOf("") }
+    var harvestDate by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var harvestDateOpen by remember { mutableStateOf(false) }
+    var harvestError by remember { mutableStateOf<String?>(null) }
     val units by vm.units.collectAsStateWithLifecycle()
     var editingCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
     var pendingDelete by remember { mutableStateOf<CropProductionCycle?>(null) }
@@ -184,6 +195,36 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 }
                             }
                         }
+                        val cycleHarvests = harvestRecords.filter { it.cropProductionCycleId == cycle.id }.sortedByDescending { it.harvestedAt }
+                        val harvestTotals = cycleHarvests.groupBy { it.unit }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+                        if (cycleHarvests.isNotEmpty()) {
+                            Text(
+                                "Harvest recorded: " + harvestTotals.entries.joinToString(" · ") { (unit, total) -> "${"%.2f".format(Locale.US, total)} $unit" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Text("Harvest events: ${cycleHarvests.size} · First harvest: ${cropDateLabel(cycle.actualHarvestAt)}", style = MaterialTheme.typography.bodySmall)
+                            cycleHarvests.take(3).forEach { harvest ->
+                                Text(
+                                    "${cropDateLabel(harvest.harvestedAt)} · ${"%.2f".format(Locale.US, harvest.quantity)} ${harvest.unit}" +
+                                        if (harvest.lossQuantity > 0.0) " · Loss: ${"%.2f".format(Locale.US, harvest.lossQuantity)} ${harvest.unit}" else "",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        } else {
+                            Text("No harvests recorded yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        TextButton(onClick = {
+                            harvestCycle = cycle
+                            harvestQuantity = ""
+                            harvestLoss = "0"
+                            harvestUnit = "kg"
+                            harvestQuality = ""
+                            harvestStorage = ""
+                            harvestNotes = ""
+                            harvestDate = System.currentTimeMillis()
+                            harvestError = null
+                        }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Record harvest") }
                         val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { editingCycle = cycle; error = null; showForm = true }) { Text("Edit cycle") }
@@ -461,6 +502,72 @@ fun CropProductionSection(vm: FarmViewModel) {
                 dismissButton = { TextButton(onClick = { taskDateOpen = false }) { Text("Cancel") } }
             ) { DatePicker(state = dateState, showModeToggle = false) }
         }
+    }
+
+    harvestCycle?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { harvestCycle = null; harvestError = null },
+            title = { Text("Record harvest · ${cycle.cropName}") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = { harvestDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Harvest date: ${cropDateLabel(harvestDate)}")
+                    }
+                    OutlinedTextField(value = harvestQuantity, onValueChange = { harvestQuantity = it }, label = { Text("Harvest quantity") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harvestUnit, onValueChange = { harvestUnit = it }, label = { Text("Unit (kg, g, bag, crate, basket, bunch, pieces)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harvestLoss, onValueChange = { harvestLoss = it }, label = { Text("Loss / rejected quantity (same unit)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harvestQuality, onValueChange = { harvestQuality = it }, label = { Text("Quality / grade (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harvestStorage, onValueChange = { harvestStorage = it }, label = { Text("Storage / handling (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harvestNotes, onValueChange = { harvestNotes = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    Text("Each picking is saved separately. Use the same unit when comparing harvest totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    harvestError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                val quantity = harvestQuantity.toDoubleOrNull()
+                val loss = harvestLoss.toDoubleOrNull()
+                TextButton(
+                    enabled = quantity != null && quantity.isFinite() && quantity > 0.0 &&
+                        loss != null && loss.isFinite() && loss >= 0.0 && loss <= quantity &&
+                        harvestUnit.trim() in listOf("kg", "g", "bag", "crate", "basket", "bunch", "pieces") &&
+                        harvestQuality.length <= 80 && harvestStorage.length <= 500 && harvestNotes.length <= 2000 &&
+                        harvestDate >= cycle.plantedAt,
+                    onClick = {
+                        vm.addCropHarvestRecord(
+                            CropHarvestRecord(
+                                cropProductionCycleId = cycle.id,
+                                harvestedAt = harvestDate,
+                                quantity = quantity!!,
+                                unit = harvestUnit.trim(),
+                                lossQuantity = loss!!,
+                                qualityGrade = harvestQuality.trim(),
+                                storageNotes = harvestStorage.trim(),
+                                notes = harvestNotes.trim()
+                            ),
+                            onDone = { harvestCycle = null; harvestError = null },
+                            onError = { harvestError = it }
+                        )
+                    }
+                ) { Text("Save harvest") }
+            },
+            dismissButton = { TextButton(onClick = { harvestCycle = null; harvestError = null }) { Text("Cancel") } }
+        )
+    }
+    if (harvestDateOpen && harvestCycle != null) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = cropDateToPickerMillis(harvestDate))
+        DatePickerDialog(
+            onDismissRequest = { harvestDateOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { harvestDate = cropPickerMillisToStoredDate(it) }
+                    harvestDateOpen = false
+                }) { Text("Set date") }
+            },
+            dismissButton = { TextButton(onClick = { harvestDateOpen = false }) { Text("Cancel") } }
+        ) { DatePicker(state = dateState, showModeToggle = false) }
     }
 
     if (showForm) {
