@@ -92,7 +92,7 @@ class CropProductionLifecycleTest {
                 LandPlot(name = "Two-crop garden", shapeType = "RECTANGLE", areaSquareMetres = 200.0, perimeterMetres = 60.0)
             )
             val firstCycleId = dao.insertCropProductionCycle(
-                CropProductionCycle(plotId = plotId, cropKey = "tomato", cropName = "Tomato", plantedAt = 1_000L, cultivatedAreaSqm = 50.0)
+                CropProductionCycle(plotId = plotId, cropKey = "tomato", cropName = "Tomato", plantedAt = 1_000L, cultivatedAreaSqm = 50.0, actualHarvestAt = 5_000L)
             )
             val secondCycleId = dao.insertCropProductionCycle(
                 CropProductionCycle(plotId = plotId, cropKey = "pepper", cropName = "Pepper", plantedAt = 1_000L, cultivatedAreaSqm = 50.0)
