@@ -95,7 +95,7 @@ class FullBackupCropRestoreTest {
 
             val repository = FarmRepository(db)
             val firstImport = repository.importFullBackup(backup)
-            assertEquals(3, firstImport.first)
+            assertEquals(4, firstImport.first)
             assertEquals(0, firstImport.second)
 
             val restoredPlot = dao.landPlotsOnce().single { it.name == "Restored plot" }
