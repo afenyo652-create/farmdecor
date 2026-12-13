@@ -64,6 +64,7 @@ class FarmRepository(private val db: FarmDb) {
         }
     }
     val cropHarvestRecords = dao.cropHarvestRecordsAll()
+    val cropGrowthObservations = dao.cropGrowthObservationsAll()
     private suspend fun validateCropHarvestRecord(record: CropHarvestRecord): CropProductionCycle {
         val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
             ?: throw IllegalArgumentException("This crop cycle no longer exists.")
@@ -746,6 +747,16 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     val cropProductionCycles = repo.cropProductionCycles.state()
     val cropHealthAssessmentLinks = repo.cropHealthAssessmentLinks.state()
     val cropHarvestRecords = repo.cropHarvestRecords.state()
+    val cropGrowthObservations = repo.cropGrowthObservations.state()
+    fun addCropGrowthObservation(observation: CropGrowthObservation, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.addCropGrowthObservation(observation) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this observation.") }
+    }
+    fun updateCropGrowthObservation(observation: CropGrowthObservation, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.updateCropGrowthObservation(observation) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not update this observation.") }
+    }
+    fun deleteCropGrowthObservation(id: Long, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.deleteCropGrowthObservation(id) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not delete this observation.") }
+    }
     fun addCropHarvestRecord(record: CropHarvestRecord, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.addCropHarvestRecord(record) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this harvest record.") }
     }
