@@ -132,4 +132,29 @@ class CropHealthLinkMigrationTest {
             helper.close()
         }
     }
+
+    @Test
+    fun migration20To21AddsNullableStandCountFieldsAndPreservesExistingCycles() {
+        val context = RuntimeEnvironment.getApplication()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(20) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            db.execSQL("CREATE TABLE CropProductionCycle (id INTEGER PRIMARY KEY NOT NULL, cropName TEXT NOT NULL)")
+            db.execSQL("INSERT INTO CropProductionCycle(id, cropName) VALUES (8, 'Maize')")
+            MIGRATION_20_21.migrate(db)
+            db.query("SELECT cropName, standCountPlants, standCountSampleAreaSqm FROM CropProductionCycle WHERE id = 8").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Maize", cursor.getString(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            helper.close()
+        }
+    }
 }
