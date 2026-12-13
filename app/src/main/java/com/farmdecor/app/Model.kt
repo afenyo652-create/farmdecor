@@ -349,6 +349,20 @@ data class CropHarvestRecord(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+/** Farmer-entered dated observation in a crop cycle. This is a field journal, not a diagnosis or task. */
+@Entity(
+    foreignKeys = [ForeignKey(CropProductionCycle::class, ["id"], ["cropProductionCycleId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("cropProductionCycleId"), Index("observedAt")]
+)
+data class CropGrowthObservation(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cropProductionCycleId: Long,
+    val observedAt: Long,
+    val observation: String,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 /** Links a saved Grow Assistant health assessment to the crop cycle it concerns. Assessment content remains in growassistant.db. */
 @Entity(
     tableName = "crop_health_assessment_links",
@@ -384,6 +398,11 @@ data class CropHealthAssessmentLink(
     @Insert suspend fun insertCropHarvestRecord(record: CropHarvestRecord): Long
     @Update suspend fun updateCropHarvestRecord(record: CropHarvestRecord)
     @Delete suspend fun deleteCropHarvestRecord(record: CropHarvestRecord)
+    @Query("SELECT * FROM CropGrowthObservation WHERE cropProductionCycleId = :cycleId ORDER BY observedAt DESC, id DESC") fun cropGrowthObservations(cycleId: Long): Flow<List<CropGrowthObservation>>
+    @Query("SELECT * FROM CropGrowthObservation") suspend fun cropGrowthObservationsOnce(): List<CropGrowthObservation>
+    @Insert suspend fun insertCropGrowthObservation(observation: CropGrowthObservation): Long
+    @Update suspend fun updateCropGrowthObservation(observation: CropGrowthObservation)
+    @Delete suspend fun deleteCropGrowthObservation(observation: CropGrowthObservation)
     @Query("SELECT * FROM crop_health_assessment_links ORDER BY linkedAt DESC") fun cropHealthAssessmentLinks(): Flow<List<CropHealthAssessmentLink>>
     @Query("SELECT * FROM crop_health_assessment_links") suspend fun cropHealthAssessmentLinksOnce(): List<CropHealthAssessmentLink>
     @Query("SELECT * FROM crop_health_assessment_links WHERE assessmentId = :assessmentId LIMIT 1") suspend fun cropHealthAssessmentLinkOnce(assessmentId: String): CropHealthAssessmentLink?
@@ -476,13 +495,13 @@ data class CropHealthAssessmentLink(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 22, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class, CropGrowthObservation::class], version = 23, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23).build().also { inst = it } }
     }
 }
 
@@ -702,5 +721,15 @@ val MIGRATION_21_22 = object : Migration(21, 22) {
         db.execSQL("ALTER TABLE LandPlot ADD COLUMN drainage TEXT NOT NULL DEFAULT 'UNKNOWN'")
         db.execSQL("ALTER TABLE LandPlot ADD COLUMN waterAvailability TEXT NOT NULL DEFAULT 'UNKNOWN'")
         db.execSQL("ALTER TABLE LandPlot ADD COLUMN sunlight TEXT NOT NULL DEFAULT 'UNKNOWN'")
+    }
+}
+
+
+/** v22 -> v23 adds a farmer-entered crop growth journal without changing existing crop records. */
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS CropGrowthObservation (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, cropProductionCycleId INTEGER NOT NULL, observedAt INTEGER NOT NULL, observation TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, FOREIGN KEY(cropProductionCycleId) REFERENCES CropProductionCycle(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropGrowthObservation_cropProductionCycleId ON CropGrowthObservation(cropProductionCycleId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_CropGrowthObservation_observedAt ON CropGrowthObservation(observedAt)")
     }
 }
