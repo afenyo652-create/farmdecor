@@ -126,6 +126,10 @@ fun CropProductionSection(vm: FarmViewModel) {
                             TextButton(onClick = { taskCycle = cycle; taskTitle = ""; taskNotes = ""; taskDueAt = System.currentTimeMillis(); taskReminder = true; taskError = null }) { Text("Add task") }
                         }
                         Text("${plotNames[cycle.plotId] ?: "Plot unavailable"} · ${"%.2f".format(Locale.US, cycle.cultivatedAreaSqm)} m²", style = MaterialTheme.typography.bodySmall)
+                        if (cycle.standCountPlants != null && cycle.standCountSampleAreaSqm != null) {
+                            val standEstimate = runCatching { CropStandCountCalculator.estimate(cycle.cultivatedAreaSqm, cycle.standCountPlants, cycle.standCountSampleAreaSqm) }.getOrNull()
+                            standEstimate?.let { Text("Field stand estimate: %,d plants (%,d per hectare)".format(Locale.US, it.estimatedPlantsInCultivatedArea, it.estimatedPlantsPerHectare), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+                        }
                         Text("Planted ${cropDateLabel(cycle.plantedAt)} · Planned harvest ${cropDateLabel(cycle.plannedHarvestAt)}", style = MaterialTheme.typography.bodySmall)
                         Text(cycle.status.lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         val purposeLabel = CropProductionPurpose.entries.firstOrNull { it.name == cycle.productionPurpose }?.label ?: CropProductionPurpose.UNSPECIFIED.label
