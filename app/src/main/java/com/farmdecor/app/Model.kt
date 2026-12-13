@@ -399,6 +399,7 @@ data class CropHealthAssessmentLink(
     @Update suspend fun updateCropHarvestRecord(record: CropHarvestRecord)
     @Delete suspend fun deleteCropHarvestRecord(record: CropHarvestRecord)
     @Query("SELECT * FROM CropGrowthObservation WHERE cropProductionCycleId = :cycleId ORDER BY observedAt DESC, id DESC") fun cropGrowthObservations(cycleId: Long): Flow<List<CropGrowthObservation>>
+    @Query("SELECT * FROM CropGrowthObservation ORDER BY observedAt DESC, id DESC") fun cropGrowthObservationsAll(): Flow<List<CropGrowthObservation>>
     @Query("SELECT * FROM CropGrowthObservation") suspend fun cropGrowthObservationsOnce(): List<CropGrowthObservation>
     @Insert suspend fun insertCropGrowthObservation(observation: CropGrowthObservation): Long
     @Update suspend fun updateCropGrowthObservation(observation: CropGrowthObservation)
