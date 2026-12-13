@@ -37,6 +37,10 @@ object CropSpacingRecommendations {
     const val PLANTAIN_GHANA_GUIDE_SOURCE =
         "https://s24.q4cdn.com/382246808/files/doc_downloads/operations_projects/africa/documents/AILAP%E2%80%93AhafoSouthProjectAnnex11a_1_0.pdf"
     const val CASSAVA_GHANA_GUIDE_SOURCE = PLANTAIN_GHANA_GUIDE_SOURCE
+    const val BEANS_IITA_SOURCE =
+        "https://cgspace.cgiar.org/server/api/core/bitstreams/bed4f4a6-896c-40a9-8839-3baf3ce1f00d/content"
+    const val GROUNDNUT_NORTHERN_GHANA_SOURCE =
+        "https://www.apni.net/wp-content/uploads/2023/06/4R-Groundnut-Guide-N-Ghana.pdf"
 
     private val recommendations = listOf(
         CropSpacingRecommendation(
@@ -88,6 +92,26 @@ object CropSpacingRecommendations {
             sourceLabel = "Ahafo South Project Agricultural Improvement and Land Access Programme, Cassava Production Guide (2006), Planting and Spacing.",
             sourceUrl = CASSAVA_GHANA_GUIDE_SOURCE,
             note = "The guide gives an average spacing of 1 m × 1 m for cassava. This is a basic sole-crop estimate; intercropping, variety and branching habit can require different spacing."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "beans",
+            rowSpacingMinimumCm = 50,
+            rowSpacingMaximumCm = 75,
+            withinRowMinimumCm = 20,
+            withinRowMaximumCm = 50,
+            sourceLabel = "IITA, Guide to Cowpea Production in West Africa (2018), Sowing and spacing for cowpea.",
+            sourceUrl = BEANS_IITA_SOURCE,
+            note = "FarmDecor's Beans crop is cowpea (black-eyed peas). The guide gives different combinations by growth habit: erect 50 × 20 cm, semi-erect 75 × 25–30 cm, and prostrate 75 × 40–50 cm. This estimate spans those systems; choose the spacing for the actual variety and whether it is sole-cropped or intercropped."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "groundnut",
+            rowSpacingMinimumCm = 50,
+            rowSpacingMaximumCm = 60,
+            withinRowMinimumCm = 15,
+            withinRowMaximumCm = 15,
+            sourceLabel = "African Plant Nutrition Institute and CSIR-Savanna Agricultural Research Institute, 4R Groundnut Cropping Guide for Northern Ghana (2023).",
+            sourceUrl = GROUNDNUT_NORTHERN_GHANA_SOURCE,
+            note = "The Northern Ghana guide gives 50 cm between rows for erect varieties and 60 cm for spreading varieties, with 15 cm between planting holes. Select the row spacing that matches the variety."
         )
     )
 
