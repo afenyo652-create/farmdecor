@@ -19,6 +19,7 @@ class FarmRepository(private val db: FarmDb) {
     val landPlots = dao.landPlots()
     val cropProductionCycles = dao.cropProductionCycles()
     val cropHealthAssessmentLinks = dao.cropHealthAssessmentLinks()
+    val cropGrowthObservations = dao.cropGrowthObservationsAll()
     suspend fun linkHealthAssessmentToCycle(assessmentId: String, cycleId: Long) = db.withTransaction {
         require(assessmentId.isNotBlank() && assessmentId.length <= 128) { "This health assessment reference is invalid." }
         require(dao.cropProductionCycleOnce(cycleId) != null) { "The selected crop cycle no longer exists." }
@@ -64,8 +65,31 @@ class FarmRepository(private val db: FarmDb) {
         }
     }
     val cropHarvestRecords = dao.cropHarvestRecordsAll()
-    val cropGrowthObservations = dao.cropGrowthObservationsAll()
-    val cropGrowthObservations = dao.cropGrowthObservationsAll()
+    private suspend fun validateGrowthObservation(observation: CropGrowthObservation): CropProductionCycle {
+        val cycle = dao.cropProductionCycleOnce(observation.cropProductionCycleId)
+            ?: throw IllegalArgumentException("This crop cycle no longer exists.")
+        require(observation.observedAt >= cycle.plantedAt) { "Observation date cannot be before planting." }
+        require(observation.observation.isNotBlank() && observation.observation.length <= 120) { "Enter a short observation (up to 120 characters)." }
+        require(observation.notes.length <= 2000) { "Notes are too long." }
+        return cycle
+    }
+    suspend fun addCropGrowthObservation(observation: CropGrowthObservation) = db.withTransaction {
+        validateGrowthObservation(observation)
+        dao.insertCropGrowthObservation(observation.copy(observation = observation.observation.trim(), notes = observation.notes.trim()))
+    }
+    suspend fun updateCropGrowthObservation(observation: CropGrowthObservation) = db.withTransaction {
+        require(observation.id > 0L) { "This observation cannot be updated." }
+        val existing = dao.cropGrowthObservationsOnce().firstOrNull { it.id == observation.id }
+            ?: throw IllegalArgumentException("This observation no longer exists.")
+        require(existing.cropProductionCycleId == observation.cropProductionCycleId) { "An observation cannot be moved to another crop cycle." }
+        validateGrowthObservation(observation)
+        dao.updateCropGrowthObservation(observation.copy(observation = observation.observation.trim(), notes = observation.notes.trim()))
+    }
+    suspend fun deleteCropGrowthObservation(id: Long) = db.withTransaction {
+        val existing = dao.cropGrowthObservationsOnce().firstOrNull { it.id == id }
+            ?: throw IllegalArgumentException("This observation no longer exists.")
+        dao.deleteCropGrowthObservation(existing)
+    }
     private suspend fun validateCropHarvestRecord(record: CropHarvestRecord): CropProductionCycle {
         val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
             ?: throw IllegalArgumentException("This crop cycle no longer exists.")
