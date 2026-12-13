@@ -17,14 +17,16 @@ class CropHealthLinkMigrationTest {
             profile = FarmProfile(farmName = "Home garden", farmType = FarmType.HOME_BASED.name),
             activities = emptyList(), batches = emptyList(), records = emptyList(),
             units = emptyList(), tasks = emptyList(), inventory = emptyList(), movements = emptyList(),
-            cropProductionCycles = listOf(CropProductionCycle(id = 44L, plotId = 9L, cropKey = "beans", cropName = "Beans", plantedAt = 123L, cultivatedAreaSqm = 30.0, productionPurpose = CropProductionPurpose.BOTH.name)),
+            cropProductionCycles = listOf(CropProductionCycle(id = 44L, plotId = 9L, cropKey = "beans", cropName = "Beans", plantedAt = 123L, cultivatedAreaSqm = 30.0, productionPurpose = CropProductionPurpose.BOTH.name, standCountPlants = 18, standCountSampleAreaSqm = 6.0)),
             cropHealthAssessmentLinks = listOf(CropHealthAssessmentLink("health-check-2", 44L, 5678L)),
             cropHarvestRecords = listOf(CropHarvestRecord(7L, 44L, 9876L, 25.5, "kg", 1.5, "Grade A", "Cool dry store", "First picking", 12345L))
         )
         val root = org.json.JSONObject(backup)
-        assertEquals(6, root.getInt("schemaVersion"))
+        assertEquals(7, root.getInt("schemaVersion"))
         assertEquals(FarmType.HOME_BASED.name, root.getJSONObject("profile").getString("farmType"))
         assertEquals(CropProductionPurpose.BOTH.name, root.getJSONArray("cropProductionCycles").getJSONObject(0).getString("productionPurpose"))
+        assertEquals(18, root.getJSONArray("cropProductionCycles").getJSONObject(0).getInt("standCountPlants"))
+        assertEquals(6.0, root.getJSONArray("cropProductionCycles").getJSONObject(0).getDouble("standCountSampleAreaSqm"), 0.001)
         val link = root.getJSONArray("cropHealthAssessmentLinks").getJSONObject(0)
         assertEquals("health-check-2", link.getString("assessmentId"))
         assertEquals(44L, link.getLong("cropProductionCycleId"))
