@@ -22,7 +22,7 @@ class CropHealthLinkMigrationTest {
             cropHarvestRecords = listOf(CropHarvestRecord(7L, 44L, 9876L, 25.5, "kg", 1.5, "Grade A", "Cool dry store", "First picking", 12345L))
         )
         val root = org.json.JSONObject(backup)
-        assertEquals(8, root.getInt("schemaVersion"))
+        assertEquals(9, root.getInt("schemaVersion"))
         assertEquals(FarmType.HOME_BASED.name, root.getJSONObject("profile").getString("farmType"))
         assertEquals(CropProductionPurpose.BOTH.name, root.getJSONArray("cropProductionCycles").getJSONObject(0).getString("productionPurpose"))
         assertEquals(18, root.getJSONArray("cropProductionCycles").getJSONObject(0).getInt("standCountPlants"))
@@ -179,6 +179,35 @@ class CropHealthLinkMigrationTest {
             }
         } finally { helper.close() }
     }
+    @Test
+    fun migration22To23CreatesCropGrowthJournalWithCycleCascade() {
+        val context = RuntimeEnvironment.getApplication()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(22) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            db.execSQL("PRAGMA foreign_keys=ON")
+            db.execSQL("CREATE TABLE CropProductionCycle (id INTEGER PRIMARY KEY NOT NULL)")
+            db.execSQL("INSERT INTO CropProductionCycle(id) VALUES (31)")
+            MIGRATION_22_23.migrate(db)
+            db.execSQL("INSERT INTO CropGrowthObservation(cropProductionCycleId, observedAt, observation, notes, createdAt) VALUES (31, 1500, \"Leaves visible\", \"Field note\", 1500)")
+            db.query("SELECT observation, notes FROM CropGrowthObservation WHERE cropProductionCycleId = 31").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Leaves visible", cursor.getString(0))
+                assertEquals("Field note", cursor.getString(1))
+            }
+            db.execSQL("DELETE FROM CropProductionCycle WHERE id = 31")
+            db.query("SELECT COUNT(*) FROM CropGrowthObservation").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+            }
+        } finally { helper.close() }
+    }
+
 }
 
 
