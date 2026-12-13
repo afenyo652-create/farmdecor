@@ -415,7 +415,7 @@ class FarmRepository(private val db: FarmDb) {
     /** Restores a backup made by Export. Returns (added, skipped). Skips invalid rows and records already present. */
     /** Read every table in one SQLite snapshot so concurrent edits cannot produce a mixed-time backup. */
     suspend fun fullBackup(): String = db.withTransaction {
-        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce(), dao.landPlotsOnce(), dao.landBoundaryPointsOnce(), dao.cropProductionCyclesOnce(), dao.cropHealthAssessmentLinksOnce(), dao.cropHarvestRecordsAllOnce())
+        createFullBackup(dao.profileOnceForBackup(), dao.activitiesOnce(), dao.batchesOnce(), dao.recordsOnce(), dao.unitsOnce(), dao.tasksOnce(), dao.inventoryOnce(), dao.inventoryMovementsOnce(), dao.productionLogsOnce(), dao.animalsOnce(), dao.animalEventsOnce(), dao.partiesOnce(), dao.financeEntriesOnce(), dao.budgetsOnce(), dao.marketPricesOnce(), dao.landPlotsOnce(), dao.landBoundaryPointsOnce(), dao.cropProductionCyclesOnce(), dao.cropHealthAssessmentLinksOnce(), dao.cropHarvestRecordsAllOnce(), dao.cropGrowthObservationsOnce())
     }
 
     suspend fun importFullBackup(text: String): Pair<Int, Int> = db.withTransaction {
@@ -423,12 +423,12 @@ class FarmRepository(private val db: FarmDb) {
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
         val backupVersion = root.optInt("schemaVersion", 1)
-        require(backupVersion in 1..8) { "Unsupported FarmDecor backup version" }
+        require(backupVersion in 1..9) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
             "inventoryMovements", "productionLogs", "animals", "animalEvents", "parties", "financeEntries",
-            "budgets", "marketPrices") + (if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList()) + (if (backupVersion >= 4) listOf("cropHealthAssessmentLinks") else emptyList()) + (if (backupVersion >= 5) listOf("cropHarvestRecords") else emptyList())
+            "budgets", "marketPrices") + (if (backupVersion >= 2) listOf("landPlots", "landBoundaryPoints", "cropProductionCycles") else emptyList()) + (if (backupVersion >= 4) listOf("cropHealthAssessmentLinks") else emptyList()) + (if (backupVersion >= 5) listOf("cropHarvestRecords") else emptyList()) + (if (backupVersion >= 9) listOf("cropGrowthObservations") else emptyList())
         require(requiredCollections.all { root.optJSONArray(it) != null }) {
             "This backup is incomplete or damaged. No data was changed."
         }
@@ -581,6 +581,25 @@ class FarmRepository(private val db: FarmDb) {
                 existingHarvestRecords.add(record.copy(id = id))
                 val cycle = dao.cropProductionCycleOnce(cycleId)
                 if (cycle != null && (cycle.actualHarvestAt == null || harvestedAt < cycle.actualHarvestAt)) dao.updateCropProductionCycle(cycle.copy(actualHarvestAt = harvestedAt, updatedAt = System.currentTimeMillis()))
+                added++
+            }
+        }
+        if (backupVersion >= 9) {
+            val existingObservations = dao.cropGrowthObservationsOnce().toMutableList()
+            val observationRows = root.optJSONArray("cropGrowthObservations") ?: org.json.JSONArray()
+            for (i in 0 until observationRows.length()) {
+                val row = observationRows.getJSONObject(i)
+                val cycleId = cropCycleMap[row.optLong("cropProductionCycleId")]
+                val observedAt = row.optLong("observedAt")
+                val observation = row.optString("observation").trim().take(120)
+                val notes = row.optString("notes").take(2000)
+                val cycle = cycleId?.let { dao.cropProductionCycleOnce(it) }
+                if (cycleId == null || cycle == null || observedAt < cycle.plantedAt || observation.isBlank()) { skipped++; continue }
+                val duplicate = existingObservations.any { it.cropProductionCycleId == cycleId && it.observedAt == observedAt && it.observation.equals(observation, true) && it.notes == notes }
+                if (duplicate) { skipped++; continue }
+                val record = CropGrowthObservation(cropProductionCycleId = cycleId, observedAt = observedAt, observation = observation, notes = notes, createdAt = row.optLong("createdAt", System.currentTimeMillis()))
+                val id = dao.insertCropGrowthObservation(record)
+                existingObservations.add(record.copy(id = id))
                 added++
             }
         }
