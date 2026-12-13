@@ -82,7 +82,7 @@ object CropSuitabilityProfiles {
     fun forCrop(cropKey: String): CropSuitabilityProfile? =
         profiles.firstOrNull { cropKey in it.cropKeys } ?: pepperProfile.takeIf { cropKey in it.cropKeys }
 
-    fun supportedCropKeys(): Set<String> = profiles.flatMap { it.cropKeys }.toSet()
+    fun supportedCropKeys(): Set<String> = profiles.flatMap { it.cropKeys }.toSet() + pepperProfile.cropKeys
 }
 
 @Composable
