@@ -78,6 +78,10 @@ class FullBackupCropRestoreTest {
                     LandPlot(
                         id = 1L,
                         name = "Restored plot",
+                        soilTexture = "LOAMY",
+                        drainage = "WELL_DRAINED",
+                        waterAvailability = "SEASONAL",
+                        sunlight = "FULL",
                         shapeType = "RECTANGLE",
                         areaSquareMetres = 500.0,
                         perimeterMetres = 90.0
@@ -129,6 +133,10 @@ class FullBackupCropRestoreTest {
             assertNotEquals(1L, restoredPlot.id)
             assertNotEquals(1L, restoredCycle.id)
             assertEquals(restoredPlot.id, restoredCycle.plotId)
+            assertEquals("LOAMY", restoredPlot.soilTexture)
+            assertEquals("WELL_DRAINED", restoredPlot.drainage)
+            assertEquals("SEASONAL", restoredPlot.waterAvailability)
+            assertEquals("FULL", restoredPlot.sunlight)
             assertEquals(CropProductionPurpose.BOTH.name, restoredCycle.productionPurpose)
             assertEquals(24, restoredCycle.standCountPlants)
             assertEquals(10.0, restoredCycle.standCountSampleAreaSqm!!, 0.001)
