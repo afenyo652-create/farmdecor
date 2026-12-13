@@ -1,6 +1,7 @@
 package com.farmdecor.app
 
 import kotlin.math.floor
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.unit.dp
 
 /** Approximate number of planting stations from cultivated area and sourced spacing. */
