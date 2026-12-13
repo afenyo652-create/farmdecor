@@ -41,6 +41,8 @@ object CropSpacingRecommendations {
         "https://cgspace.cgiar.org/server/api/core/bitstreams/bed4f4a6-896c-40a9-8839-3baf3ce1f00d/content"
     const val GROUNDNUT_NORTHERN_GHANA_SOURCE =
         "https://www.apni.net/wp-content/uploads/2023/06/4R-Groundnut-Guide-N-Ghana.pdf"
+    const val JUTE_MALLOW_GHANA_SOURCE =
+        "https://www.hortifresh.org/wp-content/uploads/CatalogueIndigenousVeg_2021_online.pdf"
 
     private val recommendations = listOf(
         CropSpacingRecommendation(
@@ -102,6 +104,16 @@ object CropSpacingRecommendations {
             sourceLabel = "IITA, Guide to Cowpea Production in West Africa (2018), Sowing and spacing for cowpea.",
             sourceUrl = BEANS_IITA_SOURCE,
             note = "FarmDecor's Beans crop is cowpea (black-eyed peas). The guide gives different combinations by growth habit: erect 50 × 20 cm, semi-erect 75 × 25–30 cm, and prostrate 75 × 40–50 cm. This estimate spans those systems; choose the spacing for the actual variety and whether it is sole-cropped or intercropped."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "jute",
+            rowSpacingMinimumCm = 30,
+            rowSpacingMaximumCm = 50,
+            withinRowMinimumCm = 10,
+            withinRowMaximumCm = 15,
+            sourceLabel = "University for Development Studies and HortiFresh, Catalogue of Selected Indigenous Vegetables in Ghana (2020), Jute mallow.",
+            sourceUrl = JUTE_MALLOW_GHANA_SOURCE,
+            note = "For jute mallow grown for leaves, the Ghana catalogue describes direct sowing in lines 30–50 cm apart, with 10–15 cm between plants in a row. Transplanting is less reliable; the estimate does not apply to fibre-jute production."
         ),
         CropSpacingRecommendation(
             cropKey = "groundnut",
