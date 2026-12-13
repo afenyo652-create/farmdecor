@@ -500,8 +500,6 @@ fun CropProductionSection(vm: FarmViewModel) {
                         }
 
 
-                        CropGrowingGuides(cycle.cropName)
-
                         if (cycleTasks.isNotEmpty()) {
                             Text("Crop calendar", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
                             cycleTasks.forEach { task ->
@@ -768,6 +766,9 @@ fun CropProductionSection(vm: FarmViewModel) {
                             }
                         }
                     }
+                    Text("Learn before planting", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Review the growing guidance for your selected crop before setting up its season.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    CropGrowingGuides(selectedCrop.name)
                     Box {
                         OutlinedButton(onClick = { purposeMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Production purpose: ${productionPurpose.label}")
