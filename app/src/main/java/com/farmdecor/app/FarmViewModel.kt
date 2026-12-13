@@ -421,7 +421,7 @@ class FarmRepository(private val db: FarmDb) {
         var added = 0; var skipped = 0
         require(root.optString("format") == "farmdecor-full-backup") { "Unsupported FarmDecor backup" }
         val backupVersion = root.optInt("schemaVersion", 1)
-        require(backupVersion in 1..7) { "Unsupported FarmDecor backup version" }
+        require(backupVersion in 1..8) { "Unsupported FarmDecor backup version" }
         // A schema-versioned full backup must contain every collection. Reject incomplete
         // documents before touching the database instead of silently restoring partial data.
         val requiredCollections = listOf("activities", "batches", "records", "units", "tasks", "inventory",
@@ -511,7 +511,7 @@ class FarmRepository(private val db: FarmDb) {
             if (name.isBlank() || !area.isFinite() || area <= 0.0 || !perimeter.isFinite() || perimeter <= 0.0) { skipped++; continue }
             val unitId = if (row.isNull("productionUnitId")) null else unitMap[row.optLong("productionUnitId")]
             val found = existingPlots.firstOrNull { it.name.equals(name, true) && kotlin.math.abs(it.areaSquareMetres - area) < 0.01 }
-            val plot = found ?: LandPlot(name = name, description = row.optString("description"), plotType = row.optString("plotType", "Field"), shapeType = row.optString("shapeType", "RECTANGLE"), measurementMethod = row.optString("measurementMethod", "MANUAL"), areaSquareMetres = area, perimeterMetres = perimeter, lengthMetres = if (row.isNull("lengthMetres")) null else row.optDouble("lengthMetres"), widthMetres = if (row.isNull("widthMetres")) null else row.optDouble("widthMetres"), sideAMetres = if (row.isNull("sideAMetres")) null else row.optDouble("sideAMetres"), sideBMetres = if (row.isNull("sideBMetres")) null else row.optDouble("sideBMetres"), sideCMetres = if (row.isNull("sideCMetres")) null else row.optDouble("sideCMetres"), productionUnitId = unitId, createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis())).let { it.copy(id = dao.insertLandPlot(it)) }.also { existingPlots.add(it); added++ }
+            val plot = found ?: LandPlot(name = name, description = row.optString("description"), plotType = row.optString("plotType", "Field"), soilTexture = row.optString("soilTexture", "UNKNOWN"), drainage = row.optString("drainage", "UNKNOWN"), waterAvailability = row.optString("waterAvailability", "UNKNOWN"), sunlight = row.optString("sunlight", "UNKNOWN"), shapeType = row.optString("shapeType", "RECTANGLE"), measurementMethod = row.optString("measurementMethod", "MANUAL"), areaSquareMetres = area, perimeterMetres = perimeter, lengthMetres = if (row.isNull("lengthMetres")) null else row.optDouble("lengthMetres"), widthMetres = if (row.isNull("widthMetres")) null else row.optDouble("widthMetres"), sideAMetres = if (row.isNull("sideAMetres")) null else row.optDouble("sideAMetres"), sideBMetres = if (row.isNull("sideBMetres")) null else row.optDouble("sideBMetres"), sideCMetres = if (row.isNull("sideCMetres")) null else row.optDouble("sideCMetres"), productionUnitId = unitId, createdAt = row.optLong("createdAt", System.currentTimeMillis()), updatedAt = row.optLong("updatedAt", System.currentTimeMillis())).let { it.copy(id = dao.insertLandPlot(it)) }.also { existingPlots.add(it); added++ }
             if (found != null) skipped++
             plotMap[oldId] = plot.id
         }
