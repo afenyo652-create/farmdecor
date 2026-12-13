@@ -22,7 +22,7 @@ class CropHealthLinkMigrationTest {
             cropHarvestRecords = listOf(CropHarvestRecord(7L, 44L, 9876L, 25.5, "kg", 1.5, "Grade A", "Cool dry store", "First picking", 12345L))
         )
         val root = org.json.JSONObject(backup)
-        assertEquals(7, root.getInt("schemaVersion"))
+        assertEquals(8, root.getInt("schemaVersion"))
         assertEquals(FarmType.HOME_BASED.name, root.getJSONObject("profile").getString("farmType"))
         assertEquals(CropProductionPurpose.BOTH.name, root.getJSONArray("cropProductionCycles").getJSONObject(0).getString("productionPurpose"))
         assertEquals(18, root.getJSONArray("cropProductionCycles").getJSONObject(0).getInt("standCountPlants"))
@@ -158,3 +158,5 @@ class CropHealthLinkMigrationTest {
         }
     }
 }
+
+
