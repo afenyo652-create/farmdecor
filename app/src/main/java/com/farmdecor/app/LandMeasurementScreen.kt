@@ -42,6 +42,13 @@ fun LandMeasurementSection(vm: FarmViewModel) {
                     Text("${formatLandMeasurementValue(plot.areaSquareMetres)} m²  ·  ${formatLandMeasurementValue(plot.areaSquareMetres / 4046.8564224)} acres")
                     Text("${formatLandMeasurementValue(plot.areaSquareMetres / 10000.0)} ha  ·  Perimeter ${formatLandMeasurementValue(plot.perimeterMetres)} m", style = MaterialTheme.typography.bodySmall)
                     Text("${plot.plotType} · ${plot.shapeType.lowercase().replaceFirstChar { it.uppercase() }} · ${plot.measurementMethod.lowercase().replaceFirstChar { it.uppercase() }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    val knownConditions = listOf(
+                        plot.soilTexture.takeIf { it != "UNKNOWN" }?.let { "Soil: ${it.lowercase().replaceFirstChar { c -> c.uppercase() }}" },
+                        plot.drainage.takeIf { it != "UNKNOWN" }?.let { "Drainage: ${it.lowercase().replace('_', ' ')}" },
+                        plot.waterAvailability.takeIf { it != "UNKNOWN" }?.let { "Water: ${it.lowercase().replace('_', ' ')}" },
+                        plot.sunlight.takeIf { it != "UNKNOWN" }?.let { "Sunlight: ${it.lowercase()}" }
+                    ).filterNotNull()
+                    if (knownConditions.isNotEmpty()) Text(knownConditions.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                     Row {
                         TextButton(onClick = { editing = plot; showEditor = true }) { Text("Edit") }
                         TextButton(onClick = { deleting = plot }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
