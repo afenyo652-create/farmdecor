@@ -65,6 +65,7 @@ class FarmRepository(private val db: FarmDb) {
     }
     val cropHarvestRecords = dao.cropHarvestRecordsAll()
     val cropGrowthObservations = dao.cropGrowthObservationsAll()
+    val cropGrowthObservations = dao.cropGrowthObservationsAll()
     private suspend fun validateCropHarvestRecord(record: CropHarvestRecord): CropProductionCycle {
         val cycle = dao.cropProductionCycleOnce(record.cropProductionCycleId)
             ?: throw IllegalArgumentException("This crop cycle no longer exists.")
