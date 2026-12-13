@@ -70,7 +70,7 @@ private fun android.content.Intent.taskIdOrNull(): Long? = getLongExtra(EXTRA_OP
             when (dest) {
                 Dest.MY_FARM -> Box(Modifier.fillMaxSize()) {
                     MyFarm(vm, mode == UiMode.BUSINESS) { full -> val nm = if (full) UiMode.BUSINESS else UiMode.HOME; AppSettings.setMode(context, nm); mode = nm }
-                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(12.dp)) { LandMeasurementSection(vm) }
+                    Box(Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 12.dp, bottom = 76.dp)) { LandMeasurementSection(vm) }
                 }
                 Dest.TODAY -> Today(vm, openReminders) { openReminders = false }
                 Dest.MANAGE -> FarmManagement(vm)
