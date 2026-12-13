@@ -1,4 +1,6 @@
-# FarmDecor 0.4.2 — Error and bug audit
+# Historical audit — FarmDecor 0.4.2
+
+> Historical record only. This audit reviewed a supplied FarmDecor 0.4.1 source archive and must not be treated as a current audit of the consolidated branch or current app version. Its findings and checks describe that earlier snapshot.
 
 ## Scope
 Reviewed the exact FarmDecor 0.4.1 source archive supplied in this conversation, including Kotlin source, Android resources, Gradle configuration, database entities/migrations, finance calculations, backup/restore and the main Compose workflows. Stage 4 remains on hold; this audit changes only the existing Stage 1–3 app.
