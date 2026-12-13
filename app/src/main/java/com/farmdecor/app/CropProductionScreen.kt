@@ -781,6 +781,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                         }
                     }
                     OutlinedTextField(value = variety, onValueChange = { variety = it }, label = { Text("Variety (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    CropSpacingGuidance(selectedCrop.key)
                     OutlinedTextField(value = area, onValueChange = { area = it }, label = { Text("Cultivated area (m²)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedButton(onClick = { dateTarget = "planting" }, modifier = Modifier.fillMaxWidth()) {
                         Text("Planting date: ${cropDateLabel(plantedAt)}")
