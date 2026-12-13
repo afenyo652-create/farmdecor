@@ -46,6 +46,7 @@ class CropProductionLifecycleTest {
                     quantity = 8.0
                 )
             )
+            dao.insertCropGrowthObservation(CropGrowthObservation(cropProductionCycleId = cycleId, observedAt = 1_500L, observation = "New leaves visible", notes = "Plants look healthy."))
             val taskId = dao.insertTask(
                 FarmTask(
                     title = "Inspect tomato plants",
@@ -67,6 +68,7 @@ class CropProductionLifecycleTest {
 
             assertNull(dao.cropProductionCycleOnce(cycleId))
             assertTrue(dao.cropHarvestRecordsAllOnce().isEmpty())
+            assertTrue(dao.cropGrowthObservationsOnce().isEmpty())
 
             val retainedTask = dao.taskOnce(taskId)
             assertNotNull(retainedTask)
@@ -209,6 +211,7 @@ class CropProductionLifecycleTest {
                         unit = "kg"
                     )
                 )
+                dao.insertCropGrowthObservation(CropGrowthObservation(cropProductionCycleId = cycleId, observedAt = 15_000L, observation = "First leaves observed", notes = "Offline journal entry"))
                 dao.insertTask(
                     FarmTask(
                         title = "Check bean plants",
@@ -240,6 +243,8 @@ class CropProductionLifecycleTest {
                 assertEquals(CropProductionPurpose.HOUSEHOLD.name, restoredCycle?.productionPurpose)
                 assertEquals(1, dao.cropHarvestRecordsOnce(cycleId).size)
                 assertEquals(3.5, dao.cropHarvestRecordsOnce(cycleId).single().quantity, 0.001)
+                assertEquals("First leaves observed", dao.cropGrowthObservationsOnce().single().observation)
+                assertEquals("Offline journal entry", dao.cropGrowthObservationsOnce().single().notes)
                 val task = dao.tasksOnce().single { it.title == "Check bean plants" }
                 assertEquals(cycleId, task.cropProductionCycleId)
                 assertEquals("Saved for offline use", task.notes)
