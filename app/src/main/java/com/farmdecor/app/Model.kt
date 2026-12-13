@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 // Enum constant names are stored in the database and in backup files: NEVER rename them, only add new ones.
 enum class ActivityType(val label: String) { CROPS("Crops"), POULTRY("Poultry"), LIVESTOCK("Livestock"), FISH("Fish"), GARDEN("Garden"), OTHER("Other") }
 enum class RecordKind(val label: String) { EXPENSE("Expense"), INCOME("Income"), PRODUCTION("Production"), STOCK("Stock"), EVENT("Event"), HOME_USE("Used at home") }
-enum class FarmType(val label: String) { HOME_BASED("Home-based"), COMMERCIAL("Commercial"), MIXED("Mixed"), UNSPECIFIED("Not set") }
+enum class FarmType(val label: String) { HOME_BASED("Domestic"), COMMERCIAL("Commercial"), MIXED("Mixed"), UNSPECIFIED("Not set") }
 enum class CropProductionPurpose(val label: String) { HOUSEHOLD("Household consumption"), SALE("Sale"), BOTH("Both"), UNSPECIFIED("Not specified") }
 
 @Entity data class FarmProfile(
