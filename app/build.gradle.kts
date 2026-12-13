@@ -48,4 +48,11 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
+tasks.withType<Test>().configureEach {
+    // Robolectric fetches Android runtime jars directly at test time.
+    // Use Maven Central's canonical endpoint rather than the legacy repo1 host.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+    systemProperty("robolectric.dependency.repo.id", "central")
+}
+
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
