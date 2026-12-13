@@ -157,6 +157,28 @@ class CropHealthLinkMigrationTest {
             helper.close()
         }
     }
+
+    @Test
+    fun migration21To22AddsUnknownPlotConditionsWithoutChangingExistingPlots() {
+        val context = RuntimeEnvironment.getApplication()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context).name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(21) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            db.execSQL("CREATE TABLE LandPlot (id INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL)")
+            db.execSQL("INSERT INTO LandPlot(id, name) VALUES (4, 'Home garden')")
+            MIGRATION_21_22.migrate(db)
+            db.query("SELECT name, soilTexture, drainage, waterAvailability, sunlight FROM LandPlot WHERE id = 4").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Home garden", cursor.getString(0))
+                for (column in 1..4) assertEquals("UNKNOWN", cursor.getString(column))
+            }
+        } finally { helper.close() }
+    }
 }
 
 
