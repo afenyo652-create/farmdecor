@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                         ?.takeIf { it != FarmType.UNSPECIFIED } ?: FarmType.HOME_BASED
                     pendingFullTools = fullTools
                     showSettings = true
-                }) { Icon(Icons.Default.Settings, contentDescription = "Settings", tint = FarmColors.Green) }
+                }) { Text("⚙", color = FarmColors.Green, style = MaterialTheme.typography.headlineSmall) }
             }
         }
         item { Button(onClick = { showActivity = true }) { Text("+ " + stringResource(R.string.add_farm_activity)) } }
