@@ -243,6 +243,10 @@ data class LandPlot(
     val name: String,
     val description: String = "",
     val plotType: String = "Field",
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val soilTexture: String = "UNKNOWN",
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val drainage: String = "UNKNOWN",
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val waterAvailability: String = "UNKNOWN",
+    @ColumnInfo(defaultValue = "'UNKNOWN'") val sunlight: String = "UNKNOWN",
     val shapeType: String,
     val measurementMethod: String = "MANUAL",
     val areaSquareMetres: Double,
@@ -472,13 +476,13 @@ data class CropHealthAssessmentLink(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 21, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 22, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22).build().also { inst = it } }
     }
 }
 
@@ -687,5 +691,16 @@ val MIGRATION_20_21 = object : Migration(20, 21) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE CropProductionCycle ADD COLUMN standCountPlants INTEGER")
         db.execSQL("ALTER TABLE CropProductionCycle ADD COLUMN standCountSampleAreaSqm REAL")
+    }
+}
+
+
+/** v21 -> v22 stores optional farmer-observed plot conditions for later crop suitability guidance. */
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE LandPlot ADD COLUMN soilTexture TEXT NOT NULL DEFAULT 'UNKNOWN'")
+        db.execSQL("ALTER TABLE LandPlot ADD COLUMN drainage TEXT NOT NULL DEFAULT 'UNKNOWN'")
+        db.execSQL("ALTER TABLE LandPlot ADD COLUMN waterAvailability TEXT NOT NULL DEFAULT 'UNKNOWN'")
+        db.execSQL("ALTER TABLE LandPlot ADD COLUMN sunlight TEXT NOT NULL DEFAULT 'UNKNOWN'")
     }
 }
