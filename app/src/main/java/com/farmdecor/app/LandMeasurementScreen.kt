@@ -77,6 +77,10 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var description by remember(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
     var plotType by remember(initial?.id) { mutableStateOf(initial?.plotType ?: "Field") }
+    var soilTexture by remember(initial?.id) { mutableStateOf(initial?.soilTexture ?: "UNKNOWN") }
+    var drainage by remember(initial?.id) { mutableStateOf(initial?.drainage ?: "UNKNOWN") }
+    var waterAvailability by remember(initial?.id) { mutableStateOf(initial?.waterAvailability ?: "UNKNOWN") }
+    var sunlight by remember(initial?.id) { mutableStateOf(initial?.sunlight ?: "UNKNOWN") }
     var shape by remember(initial?.id) { mutableStateOf(initial?.shapeType ?: "RECTANGLE") }
     var unit by remember(initial?.id) { mutableStateOf(LandLengthUnit.METRES) }
     var length by remember(initial?.id) { mutableStateOf(initial?.lengthMetres?.toString().orEmpty()) }
@@ -141,6 +145,12 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                     Text("Measured area: ${formatLandMeasurementValue(initial!!.areaSquareMetres)} m²")
                     Text("Perimeter: ${formatLandMeasurementValue(initial.perimeterMetres)} m")
                 }
+                Text("Growing conditions (optional)", style = MaterialTheme.typography.titleSmall)
+                Text("Choose what you know about this plot. Leave any item as Not recorded if you are unsure. These observations do not yet produce a suitability score.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PlotConditionSelector("Soil texture", soilTexture, listOf("UNKNOWN" to "Not recorded", "SANDY" to "Sandy", "LOAMY" to "Loamy", "CLAYEY" to "Clayey", "SILT" to "Silty", "MIXED" to "Mixed")) { soilTexture = it }
+                PlotConditionSelector("Drainage", drainage, listOf("UNKNOWN" to "Not recorded", "WELL_DRAINED" to "Drains well", "MODERATE" to "Moderate", "POOR" to "Poor drainage / water stays")) { drainage = it }
+                PlotConditionSelector("Water availability", waterAvailability, listOf("UNKNOWN" to "Not recorded", "RAINFED" to "Rain-fed only", "SEASONAL" to "Seasonal water access", "RELIABLE" to "Reliable water / irrigation")) { waterAvailability = it }
+                PlotConditionSelector("Sunlight", sunlight, listOf("UNKNOWN" to "Not recorded", "FULL" to "Mostly full sun", "PARTIAL" to "Partial shade", "SHADE" to "Mostly shaded")) { sunlight = it }
                 Text("Link to existing production unit (optional)")
                 OutlinedButton(onClick = { unitMenu = true }, modifier = Modifier.fillMaxWidth()) {
                     Text(units.firstOrNull { it.id == linkedUnit }?.name ?: "No linked unit")
@@ -170,11 +180,11 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
                 val selectedLink = linkedUnit?.takeIf { id -> units.any { it.id == id } }
                 if (isGpsPlot && initial != null) {
                     onSave(initial.copy(name = name.trim(), description = description.trim(),
-                        plotType = plotType, productionUnitId = selectedLink))
+                        plotType = plotType, soilTexture = soilTexture, drainage = drainage, waterAvailability = waterAvailability, sunlight = sunlight, productionUnitId = selectedLink))
                 } else {
                     val r = result ?: return@TextButton
                     onSave(LandPlot(id = initial?.id ?: 0L, name = name.trim(), description = description.trim(),
-                        plotType = plotType, shapeType = shape, measurementMethod = "MANUAL",
+                        plotType = plotType, soilTexture = soilTexture, drainage = drainage, waterAvailability = waterAvailability, sunlight = sunlight, shapeType = shape, measurementMethod = "MANUAL",
                         areaSquareMetres = r.areaSquareMetres, perimeterMetres = r.perimeterMetres,
                         lengthMetres = if (shape != "TRIANGLE") LandMeasurementCalculator.toMetres(length.toDouble(), unit) else null,
                         widthMetres = if (shape == "RECTANGLE") LandMeasurementCalculator.toMetres(width.toDouble(), unit) else null,
@@ -190,3 +200,31 @@ private fun LandPlotEditor(initial: LandPlot?, units: List<ProductionUnit>, onDi
 }
 
 private fun formatLandMeasurementValue(value: Double) = String.format(Locale.getDefault(), "%.3f", value)
+
+
+@Composable
+private fun PlotConditionSelector(
+    label: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember(label) { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: "Not recorded"
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Box {
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(selectedLabel)
+                    Text("▾")
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                options.forEach { (value, title) ->
+                    DropdownMenuItem(text = { Text(title) }, onClick = { onSelected(value); expanded = false })
+                }
+            }
+        }
+    }
+}
