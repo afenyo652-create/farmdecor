@@ -54,6 +54,14 @@ class CropPlantingEstimateCalculatorTest {
     }
 
     @Test
+    fun estimatesJuteMallowStationsAcrossGhanaLeafProductionSpacingRange() {
+        val recommendation = CropSpacingRecommendations.forCrop("jute")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
+        assertEquals(1333, estimate.minimumStations)
+        assertEquals(3333, estimate.maximumStations)
+    }
+
+    @Test
     fun estimatesGroundnutAcrossNorthernGhanaVarietySpacingRange() {
         val recommendation = CropSpacingRecommendations.forCrop("groundnut")!!
         val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
