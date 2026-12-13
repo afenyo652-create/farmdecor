@@ -17,9 +17,21 @@ class CropSpacingRecommendationsTest {
     }
 
     @Test
+    fun tomatoUsesGhanaMofaSeasonAndGrowthHabitSpacingRange() {
+        val recommendation = CropSpacingRecommendations.forCrop("tomato")
+
+        requireNotNull(recommendation)
+        assertEquals(60, recommendation.rowSpacingMinimumCm)
+        assertEquals(100, recommendation.rowSpacingMaximumCm)
+        assertEquals(50, recommendation.withinRowMinimumCm)
+        assertEquals(50, recommendation.withinRowMaximumCm)
+        assertEquals(CropSpacingRecommendations.TOMATO_MOFA_SOURCE, recommendation.sourceUrl)
+    }
+
+    @Test
     fun unsupportedCropsDoNotReceiveInventedSpacing() {
         assertNull(CropSpacingRecommendations.forCrop("rice"))
         assertNull(CropSpacingRecommendations.forCrop("jute"))
-        assertNull(CropSpacingRecommendations.forCrop("tomato"))
+        assertNull(CropSpacingRecommendations.forCrop("cassava"))
     }
 }
