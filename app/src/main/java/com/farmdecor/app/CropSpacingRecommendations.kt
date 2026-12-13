@@ -15,33 +15,49 @@ import androidx.compose.ui.unit.dp
  */
 data class CropSpacingRecommendation(
     val cropKey: String,
-    val rowSpacingCm: Int,
+    val rowSpacingMinimumCm: Int,
+    val rowSpacingMaximumCm: Int,
     val withinRowMinimumCm: Int,
     val withinRowMaximumCm: Int,
     val sourceLabel: String,
     val sourceUrl: String,
     val note: String
-)
+) {
+    /** Backward-compatible lower bound for callers that expect a single row spacing. */
+    val rowSpacingCm: Int get() = rowSpacingMinimumCm
+}
 
 object CropSpacingRecommendations {
     const val MAIZE_MOFA_SOURCE =
         "https://mofa.gov.gh/site/images/pdf/production_guides/GUIDE_TO_MAIZE_PRODUCTION.pdf"
+    const val TOMATO_MOFA_SOURCE =
+        "https://www.mofa.gov.gh/site/images/pdf/production_guides/TOMATO_Production_Guide.pdf"
 
-    private val maize = CropSpacingRecommendation(
-        cropKey = "maize",
-        rowSpacingCm = 75,
-        withinRowMinimumCm = 25,
-        withinRowMaximumCm = 45,
-        sourceLabel = "Ghana Ministry of Food and Agriculture, Maize Production Guide (2020), Table 1: Plant spacing.",
-        sourceUrl = MAIZE_MOFA_SOURCE,
-        note = "The guide gives a range within the row. Confirm the exact distance for the variety and local conditions with an agricultural extension officer."
+    private val recommendations = listOf(
+        CropSpacingRecommendation(
+            cropKey = "maize",
+            rowSpacingMinimumCm = 75,
+            rowSpacingMaximumCm = 75,
+            withinRowMinimumCm = 25,
+            withinRowMaximumCm = 45,
+            sourceLabel = "Ghana Ministry of Food and Agriculture, Maize Production Guide (2020), Table 1: Plant spacing.",
+            sourceUrl = MAIZE_MOFA_SOURCE,
+            note = "The guide gives a range within the row. Confirm the exact distance for the variety and local conditions with an agricultural extension officer."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "tomato",
+            rowSpacingMinimumCm = 60,
+            rowSpacingMaximumCm = 100,
+            withinRowMinimumCm = 50,
+            withinRowMaximumCm = 50,
+            sourceLabel = "Ghana Ministry of Food and Agriculture, Tomato Production Guide (2020), Transplanting.",
+            sourceUrl = TOMATO_MOFA_SOURCE,
+            note = "The guide specifies 60 × 50 cm for dry-season, determinate or semi-determinate production, and 100 × 50 cm for rainy-season, indeterminate production. The estimate shows the range across both systems; use the spacing that matches your production conditions."
+        )
     )
 
     fun forCrop(cropKey: String): CropSpacingRecommendation? =
-        when (cropKey) {
-            "maize" -> maize
-            else -> null
-        }
+        recommendations.firstOrNull { it.cropKey == cropKey }
 }
 
 @Composable
@@ -52,10 +68,18 @@ fun CropSpacingGuidance(cropKey: String) {
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text("Recommended planting spacing", style = MaterialTheme.typography.titleSmall)
-        Text("Between rows: ${recommendation.rowSpacingCm} cm")
-        Text(
-            "Within a row: ${recommendation.withinRowMinimumCm}–${recommendation.withinRowMaximumCm} cm"
-        )
+        val rowSpacing = if (recommendation.rowSpacingMinimumCm == recommendation.rowSpacingMaximumCm) {
+            "${recommendation.rowSpacingMinimumCm} cm"
+        } else {
+            "${recommendation.rowSpacingMinimumCm}–${recommendation.rowSpacingMaximumCm} cm"
+        }
+        val withinSpacing = if (recommendation.withinRowMinimumCm == recommendation.withinRowMaximumCm) {
+            "${recommendation.withinRowMinimumCm} cm"
+        } else {
+            "${recommendation.withinRowMinimumCm}–${recommendation.withinRowMaximumCm} cm"
+        }
+        Text("Between rows: $rowSpacing")
+        Text("Within a row: $withinSpacing")
         Text(
             recommendation.note,
             style = MaterialTheme.typography.bodySmall,
