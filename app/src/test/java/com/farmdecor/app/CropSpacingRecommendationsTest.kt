@@ -29,9 +29,37 @@ class CropSpacingRecommendationsTest {
     }
 
     @Test
+    fun gardenEggUsesGhanaCurriculumSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("garden_egg")
+        requireNotNull(recommendation)
+        assertEquals(60, recommendation.rowSpacingMinimumCm)
+        assertEquals(45, recommendation.withinRowMinimumCm)
+        assertEquals(60, recommendation.withinRowMaximumCm)
+        assertEquals(CropSpacingRecommendations.GARDEN_EGG_GHANA_CURRICULUM_SOURCE, recommendation.sourceUrl)
+    }
+
+    @Test
+    fun plantainUsesGhanaGuideSquareSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("plantain")
+        requireNotNull(recommendation)
+        assertEquals(300, recommendation.rowSpacingMinimumCm)
+        assertEquals(300, recommendation.withinRowMinimumCm)
+        assertEquals(CropSpacingRecommendations.PLANTAIN_GHANA_GUIDE_SOURCE, recommendation.sourceUrl)
+    }
+
+    @Test
+    fun cassavaUsesGhanaGuideAverageSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("cassava")
+        requireNotNull(recommendation)
+        assertEquals(100, recommendation.rowSpacingMinimumCm)
+        assertEquals(100, recommendation.withinRowMinimumCm)
+        assertEquals(CropSpacingRecommendations.CASSAVA_GHANA_GUIDE_SOURCE, recommendation.sourceUrl)
+    }
+
+    @Test
     fun unsupportedCropsDoNotReceiveInventedSpacing() {
         assertNull(CropSpacingRecommendations.forCrop("rice"))
         assertNull(CropSpacingRecommendations.forCrop("jute"))
-        assertNull(CropSpacingRecommendations.forCrop("cassava"))
+        assertNull(CropSpacingRecommendations.forCrop("banana"))
     }
 }
