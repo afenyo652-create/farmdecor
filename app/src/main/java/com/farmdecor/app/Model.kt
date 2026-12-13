@@ -320,6 +320,8 @@ data class CropProductionCycle(
     val seedSource: String = "",
     val status: String = "ACTIVE",
     @ColumnInfo(defaultValue = "'UNSPECIFIED'") val productionPurpose: String = "UNSPECIFIED",
+    val standCountPlants: Int? = null,
+    val standCountSampleAreaSqm: Double? = null,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
@@ -470,13 +472,13 @@ data class CropHealthAssessmentLink(
 }
 
 // Schema is exported to app/schemas. When changing entities: bump version AND write a Migration. Never use destructive migration.
-@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 20, exportSchema = true)
+@Database(entities = [FarmProfile::class, FarmActivity::class, ProductionUnit::class, Batch::class, FarmRecord::class, FarmTask::class, InventoryItem::class, InventoryMovement::class, ProductionLog::class, LivestockAnimal::class, AnimalEvent::class, TradingParty::class, FinanceEntry::class, FarmBudget::class, MarketPrice::class, LandPlot::class, LandBoundaryPoint::class, GpsMeasurementDraft::class, GpsDraftBoundaryPoint::class, CropProductionCycle::class, CropHealthAssessmentLink::class, CropHarvestRecord::class], version = 21, exportSchema = true)
 abstract class FarmDb : RoomDatabase() {
     abstract fun dao(): FarmDao
     companion object {
         @Volatile private var inst: FarmDb? = null
         fun get(ctx: Context): FarmDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build().also { inst = it } }
+            inst ?: Room.databaseBuilder(ctx.applicationContext, FarmDb::class.java, "farmdecor.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build().also { inst = it } }
     }
 }
 
@@ -676,5 +678,14 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
         db.execSQL("CREATE TABLE IF NOT EXISTS CropHarvestRecord (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, cropProductionCycleId INTEGER NOT NULL, harvestedAt INTEGER NOT NULL, quantity REAL NOT NULL, unit TEXT NOT NULL, lossQuantity REAL NOT NULL, qualityGrade TEXT NOT NULL, storageNotes TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, FOREIGN KEY(cropProductionCycleId) REFERENCES CropProductionCycle(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_CropHarvestRecord_cropProductionCycleId ON CropHarvestRecord(cropProductionCycleId)")
         db.execSQL("CREATE INDEX IF NOT EXISTS index_CropHarvestRecord_harvestedAt ON CropHarvestRecord(harvestedAt)")
+    }
+}
+
+
+/** v20 -> v21 stores optional field stand-count observations for crop cycles. */
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE CropProductionCycle ADD COLUMN standCountPlants INTEGER")
+        db.execSQL("ALTER TABLE CropProductionCycle ADD COLUMN standCountSampleAreaSqm REAL")
     }
 }
