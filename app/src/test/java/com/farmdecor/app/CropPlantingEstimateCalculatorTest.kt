@@ -25,3 +25,28 @@ class CropPlantingEstimateCalculatorTest {
         CropPlantingEstimateCalculator.estimateStations(0.0, maize)
     }
 }
+
+
+class CropStandCountCalculatorTest {
+    @org.junit.Test
+    fun extrapolatesSampleCountToCultivatedAreaAndHectare() {
+        val estimate = CropStandCountCalculator.estimate(
+            cultivatedAreaSquareMetres = 100.0,
+            plantsCounted = 24,
+            sampleAreaSquareMetres = 10.0
+        )
+        org.junit.Assert.assertEquals(240L, estimate.estimatedPlantsInCultivatedArea)
+        org.junit.Assert.assertEquals(24_000L, estimate.estimatedPlantsPerHectare)
+    }
+
+    @org.junit.Test
+    fun supportsZeroPlantsInSample() {
+        val estimate = CropStandCountCalculator.estimate(100.0, 0, 10.0)
+        org.junit.Assert.assertEquals(0L, estimate.estimatedPlantsInCultivatedArea)
+    }
+
+    @org.junit.Test(expected = IllegalArgumentException::class)
+    fun rejectsSampleLargerThanCultivatedArea() {
+        CropStandCountCalculator.estimate(10.0, 5, 11.0)
+    }
+}
