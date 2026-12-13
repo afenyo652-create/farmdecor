@@ -71,14 +71,16 @@ object CropSuitabilityProfiles {
             "The national reference includes groundnut in the savanna-transition S1b group and notes sandy areas within S4b may be used for groundnut."
         ),
         CropSuitabilityProfile(
-            setOf("tomato", "pepper", "okra", "garden_egg", "onion"),
+            setOf("tomato", "okra", "garden_egg", "onion"),
             listOf("S1a", "S3", "S3a", "N1a"),
             "The reference lists vegetables as a group in these soil classes. It does not provide a separate class rating for this particular vegetable, so variety, drainage, water management and local conditions need further assessment."
         )
     )
 
+    private val pepperProfile = CropSuitabilityProfile(setOf("pepper"), listOf("S1a", "S3", "S3a", "N1a", "N1b"), "The national reference lists vegetables as a group in several classes and specifically mentions pepper as a possible crop on N1b terrace-derived alluvial soils. N1b has rounded pebbles and limits on mechanized cultivation; this is not a blanket recommendation for every pepper plot.")
+
     fun forCrop(cropKey: String): CropSuitabilityProfile? =
-        profiles.firstOrNull { cropKey in it.cropKeys }
+        profiles.firstOrNull { cropKey in it.cropKeys } ?: pepperProfile.takeIf { cropKey in it.cropKeys }
 
     fun supportedCropKeys(): Set<String> = profiles.flatMap { it.cropKeys }.toSet()
 }
