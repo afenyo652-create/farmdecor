@@ -68,6 +68,17 @@ class CropSpacingRecommendationsTest {
     }
 
     @Test
+    fun juteMallowUsesGhanaCatalogueLeafProductionSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("jute")
+        requireNotNull(recommendation)
+        assertEquals(30, recommendation.rowSpacingMinimumCm)
+        assertEquals(50, recommendation.rowSpacingMaximumCm)
+        assertEquals(10, recommendation.withinRowMinimumCm)
+        assertEquals(15, recommendation.withinRowMaximumCm)
+        assertEquals(CropSpacingRecommendations.JUTE_MALLOW_GHANA_SOURCE, recommendation.sourceUrl)
+    }
+
+    @Test
     fun groundnutUsesNorthernGhanaVarietySpacing() {
         val recommendation = CropSpacingRecommendations.forCrop("groundnut")
         requireNotNull(recommendation)
@@ -80,7 +91,6 @@ class CropSpacingRecommendationsTest {
     @Test
     fun unsupportedCropsDoNotReceiveInventedSpacing() {
         assertNull(CropSpacingRecommendations.forCrop("rice"))
-        assertNull(CropSpacingRecommendations.forCrop("jute"))
         assertNull(CropSpacingRecommendations.forCrop("banana"))
     }
 }
