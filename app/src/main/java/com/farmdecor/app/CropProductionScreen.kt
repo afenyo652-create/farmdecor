@@ -779,6 +779,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                     Text("Learn before planting", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text("Review the growing guidance for your selected crop before setting up its season.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                     CropGrowingGuides(selectedCrop.name)
+                    CropSuitabilityProfileCard(selectedCrop.key, selectedPlot)
                     Box {
                         OutlinedButton(onClick = { purposeMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text("Production purpose: ${productionPurpose.label}")
