@@ -30,6 +30,34 @@ class CropSuitabilityProfilesTest {
     }
 
     @Test
+    fun plotAssessmentNeverInfersSuitabilityFromVisualObservations() {
+        val plot = LandPlot(
+            name = "Home garden",
+            plotType = "Garden",
+            soilTexture = "LOAMY",
+            drainage = "GOOD",
+            waterAvailability = "SEASONAL",
+            sunlight = "FULL"
+        )
+        val result = CropSuitabilityAssessmentEngine.assess("maize", plot)
+        assertEquals(CropSuitabilityAssessmentStatus.INSUFFICIENT_INFORMATION, result.status)
+        assertTrue(result.message.contains("cannot identify"))
+        assertFalse(result.message.contains("suitable"))
+    }
+
+    @Test
+    fun plotAssessmentExplainsMissingPlotOrCropReference() {
+        assertEquals(
+            CropSuitabilityAssessmentStatus.PLOT_NOT_SELECTED,
+            CropSuitabilityAssessmentEngine.assess("maize", null).status
+        )
+        assertEquals(
+            CropSuitabilityAssessmentStatus.CROP_REFERENCE_UNAVAILABLE,
+            CropSuitabilityAssessmentEngine.assess("jute", null).status
+        )
+    }
+
+    @Test
     fun vegetableProfileClearlyGroupsRatherThanPretendsToBeCropSpecific() {
         val tomato = CropSuitabilityProfiles.forCrop("tomato")
         val pepper = CropSuitabilityProfiles.forCrop("pepper")
