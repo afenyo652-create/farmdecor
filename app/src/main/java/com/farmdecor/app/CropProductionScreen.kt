@@ -41,6 +41,48 @@ object CropCatalogue {
         CropCatalogueItem("groundnut", "Groundnut", "Legume"),
         CropCatalogueItem("beans", "Beans", "Legume")
     )
+    observationCycle?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { observationCycle = null; observationError = null },
+            title = { Text("Record growth observation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${cycle.cropName} · ${cropDateLabel(cycle.plantedAt)} planted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { observationDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Observation date: ${cropDateLabel(observationDate)}")
+                    }
+                    OutlinedTextField(value = observationText, onValueChange = { observationText = it.take(120) }, label = { Text("What do you observe?") }, placeholder = { Text("Describe the crop's current condition or progress") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = observationNotes, onValueChange = { observationNotes = it.take(2000) }, label = { Text("Additional notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    Text("Record what you see. This journal does not diagnose plant health or assume a fixed growth stage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    observationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = observationText.isNotBlank() && observationDate >= cycle.plantedAt, onClick = {
+                    vm.addCropGrowthObservation(
+                        CropGrowthObservation(cropProductionCycleId = cycle.id, observedAt = observationDate, observation = observationText.trim(), notes = observationNotes.trim()),
+                        onDone = { observationCycle = null; observationError = null },
+                        onError = { observationError = it }
+                    )
+                }) { Text("Save observation") }
+            },
+            dismissButton = { TextButton(onClick = { observationCycle = null; observationError = null }) { Text("Cancel") } }
+        )
+    }
+    if (observationDateOpen && observationCycle != null) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = cropDateToPickerMillis(observationDate))
+        DatePickerDialog(
+            onDismissRequest = { observationDateOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { observationDate = cropPickerMillisToStoredDate(it) }
+                    observationDateOpen = false
+                }) { Text("Set date") }
+            },
+            dismissButton = { TextButton(onClick = { observationDateOpen = false }) { Text("Cancel") } }
+        ) { DatePicker(state = dateState, showModeToggle = false) }
+    }
+
 }
 
 private fun cropDateLabel(timestamp: Long?): String =
@@ -72,12 +114,19 @@ fun CropProductionSection(vm: FarmViewModel) {
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val healthLinks by vm.cropHealthAssessmentLinks.collectAsStateWithLifecycle()
     val harvestRecords by vm.cropHarvestRecords.collectAsStateWithLifecycle()
+    val growthObservations by vm.cropGrowthObservations.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val growHealthDao = remember(context) { GrowAssistantDb.get(context).diseaseHistory() }
     val savedHealthChecks by growHealthDao.observeHistory(500).collectAsStateWithLifecycle(initialValue = emptyList())
     var expandedHealthCycleId by remember { mutableStateOf<Long?>(null) }
     var expandedHarvestHistoryCycleId by remember { mutableStateOf<Long?>(null) }
     var harvestCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var observationCycle by remember { mutableStateOf<CropProductionCycle?>(null) }
+    var observationText by remember { mutableStateOf("") }
+    var observationNotes by remember { mutableStateOf("") }
+    var observationDate by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var observationDateOpen by remember { mutableStateOf(false) }
+    var observationError by remember { mutableStateOf<String?>(null) }
     var editingHarvest by remember { mutableStateOf<CropHarvestRecord?>(null) }
     var pendingHarvestDelete by remember { mutableStateOf<CropHarvestRecord?>(null) }
     var harvestQuantity by remember { mutableStateOf("") }
@@ -227,6 +276,22 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 }
                             }
                         }
+                        val cycleObservations = growthObservations.filter { it.cropProductionCycleId == cycle.id }.sortedByDescending { it.observedAt }
+                        Text("Growth journal: ${cycleObservations.size} observations", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        cycleObservations.take(3).forEach { entry ->
+                            Column(modifier = Modifier.fillMaxWidth().padding(start = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("${cropDateLabel(entry.observedAt)} · ${entry.observation}", style = MaterialTheme.typography.bodyMedium)
+                                if (entry.notes.isNotBlank()) Text(entry.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { vm.deleteCropGrowthObservation(entry.id, onError = { error = it }) }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) { Text("Delete observation") }
+                            }
+                        }
+                        TextButton(onClick = {
+                            observationCycle = cycle
+                            observationText = ""
+                            observationNotes = ""
+                            observationDate = System.currentTimeMillis()
+                            observationError = null
+                        }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Add growth observation") }
                         val cycleHarvests = harvestRecords.filter { it.cropProductionCycleId == cycle.id }.sortedByDescending { it.harvestedAt }
                         val harvestTotals = cycleHarvests.groupBy { it.unit }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
                         val harvestLossTotals = cycleHarvests.groupBy { it.unit }.mapValues { (_, rows) -> rows.sumOf { it.lossQuantity } }
