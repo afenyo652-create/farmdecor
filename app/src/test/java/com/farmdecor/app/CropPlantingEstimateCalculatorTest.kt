@@ -14,6 +14,14 @@ class CropPlantingEstimateCalculatorTest {
     }
 
     @Test
+    fun estimatesTomatoStationsAcrossBothMofaSpacingSystems() {
+        val tomato = CropSpacingRecommendations.forCrop("tomato")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, tomato)
+        assertEquals(200, estimate.minimumStations)
+        assertEquals(333, estimate.maximumStations)
+    }
+
+    @Test
     fun scalesStationEstimateWithCultivatedArea() {
         val oneHectare = CropPlantingEstimateCalculator.estimateStations(10_000.0, maize)
         assertEquals(29_629, oneHectare.minimumStations)
