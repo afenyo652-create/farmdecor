@@ -729,11 +729,16 @@ fun CropProductionSection(vm: FarmViewModel) {
         var notes by remember(editingCycle?.id) { mutableStateOf(editingCycle?.notes.orEmpty()) }
         var targetYieldText by remember(editingCycle?.id) { mutableStateOf(editingCycle?.targetYield?.let { it.toString() }.orEmpty()) }
         var targetYieldUnit by remember(editingCycle?.id) { mutableStateOf(editingCycle?.targetYieldUnit ?: "kg") }
+        var standCountPlantsText by remember(editingCycle?.id) { mutableStateOf(editingCycle?.standCountPlants?.toString().orEmpty()) }
+        var standCountSampleAreaText by remember(editingCycle?.id) { mutableStateOf(editingCycle?.standCountSampleAreaSqm?.let { "%.2f".format(Locale.US, it) }.orEmpty()) }
         var plantedAt by remember(editingCycle?.id) { mutableLongStateOf(editingCycle?.plantedAt ?: System.currentTimeMillis()) }
         var plannedHarvestAt by remember(editingCycle?.id) { mutableStateOf(editingCycle?.plannedHarvestAt) }
         var generateCalendarOnSave by remember(editingCycle?.id) { mutableStateOf(editingCycle == null) }
         var dateTarget by remember { mutableStateOf<String?>(null) }
         var formError by remember { mutableStateOf<String?>(null) }
+        val standCountInputsValid = (standCountPlantsText.isBlank() && standCountSampleAreaText.isBlank()) ||
+            (standCountPlantsText.toIntOrNull()?.let { it >= 0 } == true &&
+                standCountSampleAreaText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 && it <= (area.toDoubleOrNull() ?: 0.0) } == true)
 
         AlertDialog(
             onDismissRequest = { showForm = false; editingCycle = null },
@@ -784,6 +789,11 @@ fun CropProductionSection(vm: FarmViewModel) {
                     CropSpacingGuidance(selectedCrop.key)
                     OutlinedTextField(value = area, onValueChange = { area = it }, label = { Text("Cultivated area (m²)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     CropPlantingStationEstimateView(selectedCrop.key, area)
+                    Text("After seedlings emerge: record a field count", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("Count the living crop plants in a measured sample area. You can add this later by editing the crop cycle.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(value = standCountPlantsText, onValueChange = { standCountPlantsText = it.filter(Char::isDigit) }, label = { Text("Living plants counted") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = standCountSampleAreaText, onValueChange = { standCountSampleAreaText = it }, label = { Text("Sample area counted (m²)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    CropStandCountEstimateView(area, standCountPlantsText, standCountSampleAreaText)
                     OutlinedButton(onClick = { dateTarget = "planting" }, modifier = Modifier.fillMaxWidth()) {
                         Text("Planting date: ${cropDateLabel(plantedAt)}")
                     }
@@ -819,6 +829,7 @@ fun CropProductionSection(vm: FarmViewModel) {
                         variety.length <= 120 && seedSource.length <= 160 && notes.length <= 2000 &&
                         (targetYieldText.isBlank() || targetYieldText.toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } == true) &&
                         targetYieldUnit.trim() in listOf("kg", "g", "bag", "crate", "basket", "bunch", "pieces") &&
+                        standCountInputsValid &&
                         (plannedHarvestAt == null || plannedHarvestAt!! > plantedAt),
                     onClick = {
                         val plot = selectedPlot ?: return@TextButton
@@ -843,6 +854,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 targetYield = targetYieldText.toDoubleOrNull(),
                                 targetYieldUnit = targetYieldUnit.trim(),
                                 productionPurpose = productionPurpose.name,
+                                standCountPlants = if (standCountPlantsText.isBlank()) null else standCountPlantsText.toIntOrNull(),
+                                standCountSampleAreaSqm = if (standCountSampleAreaText.isBlank()) null else standCountSampleAreaText.toDoubleOrNull(),
                                 seedSource = seedSource.trim(),
                                 notes = notes.trim()
                             ),
