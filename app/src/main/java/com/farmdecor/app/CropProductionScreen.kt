@@ -302,6 +302,8 @@ fun CropProductionSection(vm: FarmViewModel) {
                             harvestDate = System.currentTimeMillis()
                             harvestError = null
                         }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)) { Text("Record harvest") }
+                        val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
+
                         if (cycle.cropKey == "jute" && cycleTasks.none { it.notes.contains("Calendar template: PROTA jute repeated leaf harvest") }) {
                             OutlinedButton(
                                 onClick = {
@@ -493,7 +495,6 @@ fun CropProductionSection(vm: FarmViewModel) {
                             Text("Use the date corms, cormels or corm sections were planted. Ghana guidance gives about 9–12 months, while some CSIR-released varieties are listed at 12–15 months; use the reminders to inspect maturity.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
-                        val cycleTasks = tasks.filter { it.cropProductionCycleId == cycle.id }.sortedBy { it.dueDate }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = { pendingDelete = cycle }) { Text("Delete cycle") }
                         }
