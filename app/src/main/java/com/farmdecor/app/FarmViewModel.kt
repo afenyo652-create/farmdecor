@@ -55,10 +55,12 @@ class FarmRepository(private val db: FarmDb) {
         require(cycle.cultivatedAreaSqm <= plot.areaSquareMetres + 0.01) { "Cultivated area cannot exceed the measured plot area." }
         if (cycle.productionUnitId != null) require(dao.unitsOnce().any { it.id == cycle.productionUnitId }) { "The linked production unit no longer exists." }
         val now = System.currentTimeMillis()
-        if (cycle.id == 0L) dao.insertCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
-        else {
+        if (cycle.id == 0L) {
+            dao.insertCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
+        } else {
             require(dao.cropProductionCycleOnce(cycle.id) != null) { "This crop cycle no longer exists." }
             dao.updateCropProductionCycle(cycle.copy(cropName = crop.name, varietyName = cycle.varietyName.trim(), seedSource = cycle.seedSource.trim(), notes = cycle.notes.trim(), updatedAt = now))
+            cycle.id
         }
     }
     val cropHarvestRecords = dao.cropHarvestRecordsAll()
@@ -778,8 +780,8 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
     fun saveLandPlot(plot: LandPlot, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.saveLandPlot(plot) }.onFailure { onError(it.message ?: "Could not save this plot.") }
     }
-    fun saveCropProductionCycle(cycle: CropProductionCycle, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
-        runCatching { repo.saveCropProductionCycle(cycle) }.onSuccess { onDone() }.onFailure { onError(it.message ?: "Could not save this crop cycle.") }
+    fun saveCropProductionCycle(cycle: CropProductionCycle, onDone: (Long) -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.saveCropProductionCycle(cycle) }.onSuccess { onDone(it) }.onFailure { onError(it.message ?: "Could not save this crop cycle.") }
     }
     fun deleteCropProductionCycle(cycle: CropProductionCycle, onError: (String) -> Unit = {}) = viewModelScope.launch {
         runCatching { repo.deleteCropProductionCycle(cycle) }.onFailure { onError(it.message ?: "Could not delete this crop cycle.") }
