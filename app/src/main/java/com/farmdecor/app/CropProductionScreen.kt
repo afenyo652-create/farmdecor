@@ -41,48 +41,6 @@ object CropCatalogue {
         CropCatalogueItem("groundnut", "Groundnut", "Legume"),
         CropCatalogueItem("beans", "Beans", "Legume")
     )
-    observationCycle?.let { cycle ->
-        AlertDialog(
-            onDismissRequest = { observationCycle = null; observationError = null },
-            title = { Text("Record growth observation") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${cycle.cropName} · ${cropDateLabel(cycle.plantedAt)} planted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { observationDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Observation date: ${cropDateLabel(observationDate)}")
-                    }
-                    OutlinedTextField(value = observationText, onValueChange = { observationText = it.take(120) }, label = { Text("What do you observe?") }, placeholder = { Text("Describe the crop's current condition or progress") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = observationNotes, onValueChange = { observationNotes = it.take(2000) }, label = { Text("Additional notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                    Text("Record what you see. This journal does not diagnose plant health or assume a fixed growth stage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    observationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = observationText.isNotBlank() && observationDate >= cycle.plantedAt, onClick = {
-                    vm.addCropGrowthObservation(
-                        CropGrowthObservation(cropProductionCycleId = cycle.id, observedAt = observationDate, observation = observationText.trim(), notes = observationNotes.trim()),
-                        onDone = { observationCycle = null; observationError = null },
-                        onError = { observationError = it }
-                    )
-                }) { Text("Save observation") }
-            },
-            dismissButton = { TextButton(onClick = { observationCycle = null; observationError = null }) { Text("Cancel") } }
-        )
-    }
-    if (observationDateOpen && observationCycle != null) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = cropDateToPickerMillis(observationDate))
-        DatePickerDialog(
-            onDismissRequest = { observationDateOpen = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    dateState.selectedDateMillis?.let { observationDate = cropPickerMillisToStoredDate(it) }
-                    observationDateOpen = false
-                }) { Text("Set date") }
-            },
-            dismissButton = { TextButton(onClick = { observationDateOpen = false }) { Text("Cancel") } }
-        ) { DatePicker(state = dateState, showModeToggle = false) }
-    }
-
 }
 
 private fun cropDateLabel(timestamp: Long?): String =
@@ -1006,4 +964,46 @@ fun CropProductionSection(vm: FarmViewModel) {
             }
         }
     }
+    observationCycle?.let { cycle ->
+        AlertDialog(
+            onDismissRequest = { observationCycle = null; observationError = null },
+            title = { Text("Record growth observation") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${cycle.cropName} · ${cropDateLabel(cycle.plantedAt)} planted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { observationDateOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Observation date: ${cropDateLabel(observationDate)}")
+                    }
+                    OutlinedTextField(value = observationText, onValueChange = { observationText = it.take(120) }, label = { Text("What do you observe?") }, placeholder = { Text("Describe the crop's current condition or progress") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = observationNotes, onValueChange = { observationNotes = it.take(2000) }, label = { Text("Additional notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    Text("Record what you see. This journal does not diagnose plant health or assume a fixed growth stage.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    observationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = observationText.isNotBlank() && observationDate >= cycle.plantedAt, onClick = {
+                    vm.addCropGrowthObservation(
+                        CropGrowthObservation(cropProductionCycleId = cycle.id, observedAt = observationDate, observation = observationText.trim(), notes = observationNotes.trim()),
+                        onDone = { observationCycle = null; observationError = null },
+                        onError = { observationError = it }
+                    )
+                }) { Text("Save observation") }
+            },
+            dismissButton = { TextButton(onClick = { observationCycle = null; observationError = null }) { Text("Cancel") } }
+        )
+    }
+    if (observationDateOpen && observationCycle != null) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = cropDateToPickerMillis(observationDate))
+        DatePickerDialog(
+            onDismissRequest = { observationDateOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dateState.selectedDateMillis?.let { observationDate = cropPickerMillisToStoredDate(it) }
+                    observationDateOpen = false
+                }) { Text("Set date") }
+            },
+            dismissButton = { TextButton(onClick = { observationDateOpen = false }) { Text("Cancel") } }
+        ) { DatePicker(state = dateState, showModeToggle = false) }
+    }
+
 }
