@@ -731,6 +731,7 @@ fun CropProductionSection(vm: FarmViewModel) {
         var targetYieldUnit by remember(editingCycle?.id) { mutableStateOf(editingCycle?.targetYieldUnit ?: "kg") }
         var plantedAt by remember(editingCycle?.id) { mutableLongStateOf(editingCycle?.plantedAt ?: System.currentTimeMillis()) }
         var plannedHarvestAt by remember(editingCycle?.id) { mutableStateOf(editingCycle?.plannedHarvestAt) }
+        var generateCalendarOnSave by remember(editingCycle?.id) { mutableStateOf(editingCycle == null) }
         var dateTarget by remember { mutableStateOf<String?>(null) }
         var formError by remember { mutableStateOf<String?>(null) }
 
@@ -794,6 +795,17 @@ fun CropProductionSection(vm: FarmViewModel) {
                     OutlinedTextField(value = targetYieldText, onValueChange = { targetYieldText = it }, label = { Text("Target harvest quantity (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = targetYieldUnit, onValueChange = { targetYieldUnit = it }, label = { Text("Target unit (kg, g, bag, crate, basket, bunch, pieces)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    if (editingCycle == null) {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(checked = generateCalendarOnSave, onCheckedChange = { generateCalendarOnSave = it })
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Generate calendar automatically", style = MaterialTheme.typography.bodyMedium)
+                                Text("Create suggested crop tasks after saving. You can also generate the calendar later.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    } else {
+                        Text("Saving changes will not regenerate or change existing calendar tasks.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     formError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
@@ -832,7 +844,55 @@ fun CropProductionSection(vm: FarmViewModel) {
                                 seedSource = seedSource.trim(),
                                 notes = notes.trim()
                             ),
-                            onDone = { showForm = false; editingCycle = null; error = null },
+                            onDone = { savedCycleId ->
+                                showForm = false
+                                editingCycle = null
+                                error = null
+                                if (generateCalendarOnSave && editingCycle == null) {
+                                    val savedCycle = CropProductionCycle(
+                                        id = savedCycleId,
+                                        plotId = plot.id,
+                                        productionUnitId = plot.productionUnitId,
+                                        cropKey = selectedCrop.key,
+                                        cropName = selectedCrop.name,
+                                        varietyName = variety.trim(),
+                                        plantedAt = plantedAt,
+                                        plannedHarvestAt = plannedHarvestAt,
+                                        cultivatedAreaSqm = cultivatedArea,
+                                        targetYield = targetYieldText.toDoubleOrNull(),
+                                        targetYieldUnit = targetYieldUnit.trim(),
+                                        productionPurpose = productionPurpose.name,
+                                        seedSource = seedSource.trim(),
+                                        notes = notes.trim()
+                                    )
+                                    if (savedCycle.cropKey == "rice") {
+                                        riceMethodCycle = savedCycle
+                                    } else {
+                                        val linkedUnit = units.firstOrNull { it.id == savedCycle.productionUnitId }
+                                        val plotName = plotNames[savedCycle.plotId] ?: "Farm plot"
+                                        val calendarTasks = when (savedCycle.cropKey) {
+                                            "jute" -> CropCalendarTemplates.juteTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "maize" -> CropCalendarTemplates.maizeTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "tomato" -> CropCalendarTemplates.tomatoTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "cassava" -> CropCalendarTemplates.cassavaTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "banana" -> CropCalendarTemplates.bananaTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "plantain" -> CropCalendarTemplates.plantainTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "onion" -> CropCalendarTemplates.onionTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "pepper" -> CropCalendarTemplates.pepperTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "okra" -> CropCalendarTemplates.okraTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "garden_egg" -> CropCalendarTemplates.gardenEggTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "beans" -> CropCalendarTemplates.cowpeaTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "groundnut" -> CropCalendarTemplates.groundnutTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "yam" -> CropCalendarTemplates.yamTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            "cocoyam" -> CropCalendarTemplates.cocoyamTasks(savedCycle, plotName, linkedUnit?.activityId)
+                                            else -> emptyList()
+                                        }
+                                        if (calendarTasks.isNotEmpty()) {
+                                            vm.addTasks(calendarTasks, onError = { error = it })
+                                        }
+                                    }
+                                }
+                            },
                             onError = { formError = it }
                         )
                     }
