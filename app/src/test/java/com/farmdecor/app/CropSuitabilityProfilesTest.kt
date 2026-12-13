@@ -37,7 +37,10 @@ class CropSuitabilityProfilesTest {
             soilTexture = "LOAMY",
             drainage = "GOOD",
             waterAvailability = "SEASONAL",
-            sunlight = "FULL"
+            sunlight = "FULL",
+            shapeType = "RECTANGLE",
+            areaSquareMetres = 100.0,
+            perimeterMetres = 40.0
         )
         val result = CropSuitabilityAssessmentEngine.assess("maize", plot)
         assertEquals(CropSuitabilityAssessmentStatus.INSUFFICIENT_INFORMATION, result.status)
