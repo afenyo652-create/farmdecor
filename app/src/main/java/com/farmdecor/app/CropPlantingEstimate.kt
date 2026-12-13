@@ -19,16 +19,18 @@ object CropPlantingEstimateCalculator {
         require(cultivatedAreaSquareMetres.isFinite() && cultivatedAreaSquareMetres > 0.0) {
             "Cultivated area must be greater than zero."
         }
-        require(recommendation.rowSpacingCm > 0 &&
+        require(recommendation.rowSpacingMinimumCm > 0 &&
+            recommendation.rowSpacingMaximumCm >= recommendation.rowSpacingMinimumCm &&
             recommendation.withinRowMinimumCm > 0 &&
             recommendation.withinRowMaximumCm >= recommendation.withinRowMinimumCm) {
             "Planting spacing recommendation is invalid."
         }
-        val rowMetres = recommendation.rowSpacingCm / 100.0
+        val closestRowMetres = recommendation.rowSpacingMinimumCm / 100.0
+        val widestRowMetres = recommendation.rowSpacingMaximumCm / 100.0
         val closestWithinRowMetres = recommendation.withinRowMinimumCm / 100.0
         val widestWithinRowMetres = recommendation.withinRowMaximumCm / 100.0
-        val minimum = floor(cultivatedAreaSquareMetres / (rowMetres * widestWithinRowMetres)).toInt()
-        val maximum = floor(cultivatedAreaSquareMetres / (rowMetres * closestWithinRowMetres)).toInt()
+        val minimum = floor(cultivatedAreaSquareMetres / (widestRowMetres * widestWithinRowMetres)).toInt()
+        val maximum = floor(cultivatedAreaSquareMetres / (closestRowMetres * closestWithinRowMetres)).toInt()
         return CropPlantingStationEstimate(minimum, maximum)
     }
 }
