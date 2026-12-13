@@ -85,6 +85,43 @@ object CropSuitabilityProfiles {
     fun supportedCropKeys(): Set<String> = profiles.flatMap { it.cropKeys }.toSet() + pepperProfile.cropKeys
 }
 
+/**
+ * The available plot observations are not equivalent to a CSIR mapped soil class.
+ * Until a plot has a verified mapped class (and the other locally relevant evidence),
+ * FarmDecor must not return a suitable/unsuitable verdict from visual observations.
+ */
+enum class CropSuitabilityAssessmentStatus {
+    CROP_REFERENCE_UNAVAILABLE,
+    PLOT_NOT_SELECTED,
+    INSUFFICIENT_INFORMATION
+}
+
+data class CropSuitabilityAssessment(
+    val status: CropSuitabilityAssessmentStatus,
+    val message: String
+)
+
+object CropSuitabilityAssessmentEngine {
+    fun assess(cropKey: String, plot: LandPlot?): CropSuitabilityAssessment {
+        if (CropSuitabilityProfiles.forCrop(cropKey) == null) {
+            return CropSuitabilityAssessment(
+                CropSuitabilityAssessmentStatus.CROP_REFERENCE_UNAVAILABLE,
+                "No verified Ghana soil-class reference is available for this crop yet."
+            )
+        }
+        if (plot == null) {
+            return CropSuitabilityAssessment(
+                CropSuitabilityAssessmentStatus.PLOT_NOT_SELECTED,
+                "Select a plot to review its recorded growing conditions."
+            )
+        }
+        return CropSuitabilityAssessment(
+            CropSuitabilityAssessmentStatus.INSUFFICIENT_INFORMATION,
+            "Not enough verified information to assess this plot. The recorded soil texture and other observations cannot identify its CSIR mapped soil class."
+        )
+    }
+}
+
 @Composable
 fun CropSuitabilityProfileCard(cropKey: String, plot: LandPlot?) {
     val profile = CropSuitabilityProfiles.forCrop(cropKey)
@@ -102,6 +139,17 @@ fun CropSuitabilityProfileCard(cropKey: String, plot: LandPlot?) {
             Text("National soil classes mentioned: ${profile.referenceClasses.joinToString()}", style = MaterialTheme.typography.bodyMedium)
             Text(profile.explanation, style = MaterialTheme.typography.bodySmall)
         }
+        val assessment = CropSuitabilityAssessmentEngine.assess(cropKey, plot)
+        Text(
+            when (assessment.status) {
+                CropSuitabilityAssessmentStatus.CROP_REFERENCE_UNAVAILABLE -> "Plot assessment: Not available"
+                CropSuitabilityAssessmentStatus.PLOT_NOT_SELECTED -> "Plot assessment: Select a plot"
+                CropSuitabilityAssessmentStatus.INSUFFICIENT_INFORMATION -> "Plot assessment: Not enough information"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.secondary
+        )
+        Text(assessment.message, style = MaterialTheme.typography.bodySmall)
         if (plot != null) {
             val recorded = listOf(
                 plot.soilTexture.takeIf { it != "UNKNOWN" }?.let { "Soil texture: ${it.lowercase()}" },
