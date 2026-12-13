@@ -34,7 +34,8 @@ class CropSuitabilityProfilesTest {
         val tomato = CropSuitabilityProfiles.forCrop("tomato")
         val pepper = CropSuitabilityProfiles.forCrop("pepper")
         assertNotNull(tomato)
-        assertEquals(tomato?.referenceClasses, pepper?.referenceClasses)
         assertTrue(tomato?.explanation?.contains("as a group") == true)
+        assertTrue(pepper?.referenceClasses?.contains("N1b") == true)
+        assertTrue(pepper?.explanation?.contains("specifically mentions pepper") == true)
     }
 }
