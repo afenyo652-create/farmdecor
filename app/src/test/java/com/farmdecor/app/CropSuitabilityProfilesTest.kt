@@ -36,6 +36,7 @@ class CropSuitabilityProfilesTest {
         assertNotNull(tomato)
         assertTrue(tomato?.explanation?.contains("as a group") == true)
         assertTrue(pepper?.referenceClasses?.contains("N1b") == true)
+        assertTrue("pepper" in CropSuitabilityProfiles.supportedCropKeys())
         assertTrue(pepper?.explanation?.contains("specifically mentions pepper") == true)
     }
 }
