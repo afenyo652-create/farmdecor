@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
 /**
  * Traceable planting-spacing guidance. A recommendation is exposed only where the
@@ -48,7 +49,7 @@ fun CropSpacingGuidance(cropKey: String) {
     val recommendation = CropSpacingRecommendations.forCrop(cropKey) ?: return
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(androidx.compose.ui.unit.dp(3))
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Text("Recommended planting spacing", style = MaterialTheme.typography.titleSmall)
         Text("Between rows: ${recommendation.rowSpacingCm} cm")
