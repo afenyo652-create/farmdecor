@@ -32,6 +32,11 @@ object CropSpacingRecommendations {
         "https://mofa.gov.gh/site/images/pdf/production_guides/GUIDE_TO_MAIZE_PRODUCTION.pdf"
     const val TOMATO_MOFA_SOURCE =
         "https://www.mofa.gov.gh/site/images/pdf/production_guides/TOMATO_Production_Guide.pdf"
+    const val GARDEN_EGG_GHANA_CURRICULUM_SOURCE =
+        "https://curriculumresources.edu.gh/wp-content/uploads/2025/09/Agriculture-TM.pdf"
+    const val PLANTAIN_GHANA_GUIDE_SOURCE =
+        "https://s24.q4cdn.com/382246808/files/doc_downloads/operations_projects/africa/documents/AILAP%E2%80%93AhafoSouthProjectAnnex11a_1_0.pdf"
+    const val CASSAVA_GHANA_GUIDE_SOURCE = PLANTAIN_GHANA_GUIDE_SOURCE
 
     private val recommendations = listOf(
         CropSpacingRecommendation(
@@ -53,6 +58,36 @@ object CropSpacingRecommendations {
             sourceLabel = "Ghana Ministry of Food and Agriculture, Tomato Production Guide (2020), Transplanting.",
             sourceUrl = TOMATO_MOFA_SOURCE,
             note = "The guide specifies 60 × 50 cm for dry-season, determinate or semi-determinate production, and 100 × 50 cm for rainy-season, indeterminate production. The estimate shows the range across both systems; use the spacing that matches your production conditions."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "garden_egg",
+            rowSpacingMinimumCm = 60,
+            rowSpacingMaximumCm = 60,
+            withinRowMinimumCm = 45,
+            withinRowMaximumCm = 60,
+            sourceLabel = "Ghana Ministry of Education, Agriculture Teacher Manual for Senior High Schools, Year Two (2025), Garden eggs.",
+            sourceUrl = GARDEN_EGG_GHANA_CURRICULUM_SOURCE,
+            note = "The Ghana curriculum manual describes nursery raising followed by transplanting, with 60 cm between rows and 45–60 cm between plants in a row. Actual spacing may vary by cultivar and production system."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "plantain",
+            rowSpacingMinimumCm = 300,
+            rowSpacingMaximumCm = 300,
+            withinRowMinimumCm = 300,
+            withinRowMaximumCm = 300,
+            sourceLabel = "Ahafo South Project Agricultural Improvement and Land Access Programme, Plantain Production Guide.",
+            sourceUrl = PLANTAIN_GHANA_GUIDE_SOURCE,
+            note = "The Ghana plantain guide gives 3 m × 3 m spacing for the recommended plantain types. This estimate is for that square planting layout; adjust for cultivar and farm design with local extension advice."
+        ),
+        CropSpacingRecommendation(
+            cropKey = "cassava",
+            rowSpacingMinimumCm = 100,
+            rowSpacingMaximumCm = 100,
+            withinRowMinimumCm = 100,
+            withinRowMaximumCm = 100,
+            sourceLabel = "Ahafo South Project Agricultural Improvement and Land Access Programme, Cassava Production Guide (2006), Planting and Spacing.",
+            sourceUrl = CASSAVA_GHANA_GUIDE_SOURCE,
+            note = "The guide gives an average spacing of 1 m × 1 m for cassava. This is a basic sole-crop estimate; intercropping, variety and branching habit can require different spacing."
         )
     )
 
