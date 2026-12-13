@@ -763,6 +763,78 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             }
         }
 
+        Text("Growing guides", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Browse Farm Decor guides and your saved offline reading. Opening an online guide saves its text for offline use; guide images are not downloaded yet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        guides.forEach { guide ->
+            FarmCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    if (guide.content.isNotBlank()) {
+                        openedGuideId = guide.guideId
+                    } else if (guide.guideId.startsWith("server-")) {
+                        isLoadingGuide = guide.guideId
+                        guideError = null
+                        scope.launch {
+                            try {
+                                val remoteId = guide.guideId.removePrefix("server-").toLong()
+                                val response = GrowAssistantApi().fetchGuide(remoteId)
+                                if (!response.success) throw GrowAssistantApiException(response.message ?: "This guide could not be loaded.")
+                                val detail = response.guide ?: throw GrowAssistantApiException("The server did not return this guide.")
+                                val cached = guideDao.getGuide(guide.guideId) ?: guide
+                                guideDao.upsert(
+                                    cached.copy(
+                                        title = detail.title,
+                                        summary = detail.shortDescription,
+                                        content = GrowAssistantJson.instance.encodeToString(detail.content),
+                                        contentFormat = "blocks-json",
+                                        lastFetchedAt = System.currentTimeMillis(),
+                                        isSavedOffline = true
+                                    )
+                                )
+                                openedGuideId = guide.guideId
+                            } catch (error: Exception) {
+                                guideError = error.message ?: "This guide could not be loaded. Please try again."
+                            } finally {
+                                isLoadingGuide = null
+                            }
+                        }
+                    } else {
+                        openedGuideId = guide.guideId
+                    }
+                }
+            ) {
+                Column {
+                    if (!guide.coverPhotoUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = guide.coverPhotoUrl,
+                            contentDescription = "Cover photograph for ${guide.title}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                        )
+                    }
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(guide.title, style = MaterialTheme.typography.titleMedium)
+                    Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        listOfNotNull(if (guide.isBookmarked) "Bookmarked" else null, if (guide.isSavedOffline) "Available offline" else null).joinToString(" · ").ifBlank { "Read guide" },
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    }
+                }
+            }
+        }
+        guideError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        guideSyncMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
+        isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(8.dp))
+    }
+
+
         FarmCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -993,76 +1065,6 @@ fun GrowAssistantScreen(vm: FarmViewModel) {
             )
         }
 
-        Text("Growing guides", style = MaterialTheme.typography.titleLarge)
-        Text(
-            "Browse Farm Decor guides and your saved offline reading. Opening an online guide saves its text for offline use; guide images are not downloaded yet.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        guides.forEach { guide ->
-            FarmCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    if (guide.content.isNotBlank()) {
-                        openedGuideId = guide.guideId
-                    } else if (guide.guideId.startsWith("server-")) {
-                        isLoadingGuide = guide.guideId
-                        guideError = null
-                        scope.launch {
-                            try {
-                                val remoteId = guide.guideId.removePrefix("server-").toLong()
-                                val response = GrowAssistantApi().fetchGuide(remoteId)
-                                if (!response.success) throw GrowAssistantApiException(response.message ?: "This guide could not be loaded.")
-                                val detail = response.guide ?: throw GrowAssistantApiException("The server did not return this guide.")
-                                val cached = guideDao.getGuide(guide.guideId) ?: guide
-                                guideDao.upsert(
-                                    cached.copy(
-                                        title = detail.title,
-                                        summary = detail.shortDescription,
-                                        content = GrowAssistantJson.instance.encodeToString(detail.content),
-                                        contentFormat = "blocks-json",
-                                        lastFetchedAt = System.currentTimeMillis(),
-                                        isSavedOffline = true
-                                    )
-                                )
-                                openedGuideId = guide.guideId
-                            } catch (error: Exception) {
-                                guideError = error.message ?: "This guide could not be loaded. Please try again."
-                            } finally {
-                                isLoadingGuide = null
-                            }
-                        }
-                    } else {
-                        openedGuideId = guide.guideId
-                    }
-                }
-            ) {
-                Column {
-                    if (!guide.coverPhotoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = guide.coverPhotoUrl,
-                            contentDescription = "Cover photograph for ${guide.title}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                        )
-                    }
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(guide.title, style = MaterialTheme.typography.titleMedium)
-                    Text(guide.summary, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        listOfNotNull(if (guide.isBookmarked) "Bookmarked" else null, if (guide.isSavedOffline) "Available offline" else null).joinToString(" · ").ifBlank { "Read guide" },
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    }
-                }
-            }
-        }
-        guideError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        guideSyncMessage?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-        isLoadingGuide?.let { Text("Loading guide…", style = MaterialTheme.typography.bodySmall) }
-        Spacer(Modifier.height(8.dp))
-    }
 
     if (showHistoryDialog) {
         AlertDialog(
