@@ -46,6 +46,22 @@ class CropPlantingEstimateCalculatorTest {
     }
 
     @Test
+    fun estimatesBeansAcrossCowpeaGrowthHabitSpacingRange() {
+        val recommendation = CropSpacingRecommendations.forCrop("beans")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
+        assertEquals(266, estimate.minimumStations)
+        assertEquals(1000, estimate.maximumStations)
+    }
+
+    @Test
+    fun estimatesGroundnutAcrossNorthernGhanaVarietySpacingRange() {
+        val recommendation = CropSpacingRecommendations.forCrop("groundnut")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
+        assertEquals(1111, estimate.minimumStations)
+        assertEquals(1333, estimate.maximumStations)
+    }
+
+    @Test
     fun scalesStationEstimateWithCultivatedArea() {
         val oneHectare = CropPlantingEstimateCalculator.estimateStations(10_000.0, maize)
         assertEquals(29_629, oneHectare.minimumStations)
