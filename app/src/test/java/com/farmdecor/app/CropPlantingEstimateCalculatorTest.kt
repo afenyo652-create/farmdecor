@@ -22,6 +22,30 @@ class CropPlantingEstimateCalculatorTest {
     }
 
     @Test
+    fun estimatesGardenEggStationsAcrossSourcedWithinRowRange() {
+        val recommendation = CropSpacingRecommendations.forCrop("garden_egg")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
+        assertEquals(277, estimate.minimumStations)
+        assertEquals(370, estimate.maximumStations)
+    }
+
+    @Test
+    fun estimatesPlantainStationsUsingSquareSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("plantain")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(900.0, recommendation)
+        assertEquals(100, estimate.minimumStations)
+        assertEquals(100, estimate.maximumStations)
+    }
+
+    @Test
+    fun estimatesCassavaStationsUsingGuideAverageSpacing() {
+        val recommendation = CropSpacingRecommendations.forCrop("cassava")!!
+        val estimate = CropPlantingEstimateCalculator.estimateStations(100.0, recommendation)
+        assertEquals(100, estimate.minimumStations)
+        assertEquals(100, estimate.maximumStations)
+    }
+
+    @Test
     fun scalesStationEstimateWithCultivatedArea() {
         val oneHectare = CropPlantingEstimateCalculator.estimateStations(10_000.0, maize)
         assertEquals(29_629, oneHectare.minimumStations)
