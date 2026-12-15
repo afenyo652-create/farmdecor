@@ -440,7 +440,7 @@ data class CropHealthAssessmentLink(
     @Insert suspend fun insertProductionUnit(unit: ProductionUnit): Long
     @Update suspend fun updateProductionUnit(unit: ProductionUnit)
     @Delete suspend fun deleteProductionUnit(unit: ProductionUnit)
-    @Query("SELECT * FROM FarmTask ORDER BY dueDate") fun tasks(): Flow<List<FarmTask>>
+    @Query("SELECT * FROM FarmTask ORDER BY dueDate, id") fun tasks(): Flow<List<FarmTask>>
     @Insert suspend fun insertTask(task: FarmTask): Long
     @Update suspend fun updateTask(task: FarmTask)
     @Delete suspend fun deleteTask(task: FarmTask)

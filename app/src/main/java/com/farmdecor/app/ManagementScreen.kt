@@ -143,12 +143,17 @@ private fun TasksEditor(vm: FarmViewModel) {
         }
         Text("Use tasks to plan farm work. Crop stages can be recorded here and linked to an enterprise or production unit.", style = MaterialTheme.typography.bodySmall)
         if (tasks.isEmpty()) Text("No tasks scheduled yet.")
-        tasks.sortedWith(compareBy<FarmTask> { it.completed }.thenBy { it.dueDate }).forEach { task ->
+        taskListOrder(tasks).forEach { task ->
             FarmCard(Modifier.fillMaxWidth()) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = task.completed, onCheckedChange = { vm.completeTask(task, it) })
                     Column(Modifier.weight(1f)) {
-                        Text(task.title, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            task.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (task.completed) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            textDecoration = if (task.completed) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None
+                        )
                         Text("${task.category} · ${df.format(Date(task.dueDate))}${if (task.reminderEnabled) "" else " · reminder off"}", style = MaterialTheme.typography.bodySmall)
                         val linked = acts.find { it.id == task.activityId }?.name
                         if (linked != null) Text(linked, style = MaterialTheme.typography.bodySmall)
