@@ -176,7 +176,7 @@ private fun TasksEditor(vm: FarmViewModel) {
         var title by remember(existing) { mutableStateOf(existing?.title.orEmpty()) }; var category by remember(existing) { mutableStateOf(existing?.category ?: "General") }
         var due by remember(existing) { mutableLongStateOf(existing?.dueDate ?: defaultDueMillis()) }; var reminderOn by remember(existing) { mutableStateOf(existing?.reminderEnabled ?: true) }
         var showDate by remember { mutableStateOf(false) }; var showTime by remember { mutableStateOf(false) }; var saving by remember(existing, show) { mutableStateOf(false) }
-        var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }; var selected by remember(existing) { mutableLongStateOf(existing?.activityId ?: 0L) }; var selectedUnit by remember(existing) { mutableLongStateOf(existing?.productionUnitId ?: 0L) }
+        var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }; var taskError by remember(existing) { mutableStateOf<String?>(null) }; var selected by remember(existing) { mutableLongStateOf(existing?.activityId ?: 0L) }; var selectedUnit by remember(existing) { mutableLongStateOf(existing?.productionUnitId ?: 0L) }
         var menu by remember { mutableStateOf(false) }; var unitMenu by remember { mutableStateOf(false) }; var categoryMenu by remember { mutableStateOf(false) }; var repeatMenu by remember { mutableStateOf(false) }; var repeatRule by remember(existing) { mutableStateOf(existing?.repeatRule ?: "NONE") }
         val categories = listOf("General", "Land preparation", "Planting", "Watering / irrigation", "Fertilising", "Weeding", "Pest / disease check", "Vaccination", "Treatment", "Feeding", "Harvesting", "Maintenance")
         if (showDate) { val ds = rememberDatePickerState(initialSelectedDateMillis = localDateToPickerMillis(due))
@@ -201,10 +201,14 @@ private fun TasksEditor(vm: FarmViewModel) {
                 val relatedUnits = units.filter { it.activityId == selected }
                 if (relatedUnits.isNotEmpty()) Box { OutlinedButton(onClick = { unitMenu = true }) { Text(relatedUnits.find { it.id == selectedUnit }?.name ?: "No production unit") }; DropdownMenu(unitMenu, { unitMenu = false }) { DropdownMenuItem(text = { Text("No production unit") }, onClick = { selectedUnit = 0L; unitMenu = false }); relatedUnits.forEach { u -> DropdownMenuItem(text = { Text(u.name) }, onClick = { selectedUnit = u.id; unitMenu = false }) } } }
                 OutlinedTextField(notes, { notes = it }, label = { Text("Notes") })
+                taskError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             } }, confirmButton = { TextButton(enabled = title.isNotBlank() && !saving, onClick = {
                 saving = true
-                val millis = due
-                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = millis, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim(), reminderEnabled = reminderOn, cropProductionCycleId = existing?.cropProductionCycleId); if (existing == null) vm.addTask(task) else vm.updateTask(task); show = false; editingTask = null
+                val task = FarmTask(id = existing?.id ?: 0, title = title.trim(), category = category, dueDate = due, activityId = selected.takeIf { it > 0 }, productionUnitId = selectedUnit.takeIf { it > 0 }, completed = existing?.completed ?: false, repeatRule = repeatRule, notes = notes.trim(), reminderEnabled = reminderOn, cropProductionCycleId = existing?.cropProductionCycleId)
+                val onDone = { show = false; editingTask = null }
+                val onError: (String) -> Unit = { message -> taskError = message; saving = false }
+                if (existing == null) vm.addTask(task, onDone = onDone, onError = onError)
+                else vm.updateTask(task, onDone = onDone, onError = onError)
             }) { Text("Save task") } }, dismissButton = { TextButton(onClick = { show = false; editingTask = null }) { Text("Cancel") } })
     }
 }

@@ -894,7 +894,11 @@ class FarmViewModel(app: Application) : AndroidViewModel(app) {
             .onSuccess { onDone() }
             .onFailure { onError(it.message ?: "Could not create the crop calendar.") }
     }
-    fun updateTask(t: FarmTask) = viewModelScope.launch { repo.updateTask(t); refreshTaskReminders(getApplication()) }
+    fun updateTask(t: FarmTask, onDone: () -> Unit = {}, onError: (String) -> Unit = {}) = viewModelScope.launch {
+        runCatching { repo.updateTask(t); refreshTaskReminders(getApplication()) }
+            .onSuccess { onDone() }
+            .onFailure { onError(it.message ?: "Could not update this farm task.") }
+    }
     fun deleteTask(t: FarmTask) = viewModelScope.launch { repo.deleteTask(t); cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun completeTask(t: FarmTask, completed: Boolean) = viewModelScope.launch { repo.completeTask(t, completed); if (completed) cancelTaskReminder(getApplication(), t.id); refreshTaskReminders(getApplication()) }
     fun addInventory(i: InventoryItem) = viewModelScope.launch { repo.addInventory(i) }
